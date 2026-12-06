@@ -1,0 +1,540 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%  Projetos em Ciência de Dados - Aula 03 - Entropia, árvores de decisão e curva ROC
+%  Compilar com XeLaTeX:  xelatex aula03.tex  (duas vezes)
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\documentclass[10pt,aspectratio=43]{beamer}
+\usetheme[background=dark,numbering=counter,progressbar=none,block=fill]{metropolis}
+
+\usepackage{fontspec}
+\setsansfont{TeX Gyre Heros}
+\setmonofont{Latin Modern Mono}
+\usepackage[brazil]{babel}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\usepackage{graphicx}
+
+%%%%%%% Paleta da apresentação
+
+\definecolor{Rosa}{HTML}{FF5CA8}
+\definecolor{Azul}{HTML}{1FA2FF}
+\definecolor{Laranja}{HTML}{FFA31A}
+\definecolor{Verde}{HTML}{6CC04A}
+\definecolor{Faixa}{HTML}{191919}
+\definecolor{Suave}{HTML}{8C8C8C}
+
+\setbeamercolor{background canvas}{bg=black}
+\setbeamercolor{normal text}{fg=white,bg=black}
+\setbeamercolor{frametitle}{bg=Faixa,fg=white}
+\setbeamercolor{title separator}{fg=Rosa}
+\setbeamercolor{alerted text}{fg=Azul}
+\setbeamercolor{example text}{fg=Laranja}
+\setbeamercolor{block title}{bg=Faixa,fg=white}
+\setbeamercolor{block body}{bg=Faixa!60!black,fg=white}
+\setbeamercolor{footnote}{fg=Suave}
+\setbeamerfont{frametitle}{series=\bfseries,size=\normalsize}
+\setbeamerfont{title}{series=\bfseries}
+\setbeamertemplate{enumerate item}{\color{Suave}\insertenumlabel.}
+\setbeamertemplate{itemize item}{\color{Rosa}\textbullet}
+
+\newcommand{\az}[1]{\textcolor{Azul}{#1}}
+\newcommand{\la}[1]{\textcolor{Laranja}{#1}}
+\newcommand{\rs}[1]{\textcolor{Rosa}{#1}}
+\newcommand{\ve}[1]{\textcolor{Verde}{#1}}
+\newcommand{\figura}[2]{\begin{center}\includegraphics[width=#1]{figuras/#2}\end{center}}
+\newcommand{\argmax}{\operatorname*{arg\,max}}
+
+\title{Árvores de decisão}
+\subtitle{\az{Entropia}, \la{perguntas} e a curva \rs{ROC}}
+\author{V.C.Parro}
+\institute{Projetos em Ciência de Dados $\cdot$ Aula 03}
+\date{}
+\addtobeamertemplate{title page}{}{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=south east] at ($(current page.south east)+(-0.7,0.9)$)
+      {\includegraphics[height=0.75cm]{figuras/logo_maua_branco.png}};
+  \end{tikzpicture}}
+
+\begin{document}
+
+\maketitle
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Questão da aula}
+\centering
+\large Eu lancei um dado honesto e escondi o resultado.\\[0.8em]
+\normalsize Quantas perguntas de \az{sim} ou \rs{não} você precisa fazer, \textbf{em média}, para descobrir a face?\\[1.5em]
+\small\color{Suave} E se o dado fosse viciado? E se, em vez de um dado, fosse um diagnóstico?
+\end{frame}
+
+\begin{frame}{Objetivos}
+\begin{enumerate}
+  \item Medir \textbf{incerteza} em bits: informação e entropia, a base da teoria da informação.
+  \item Construir uma \textbf{árvore de decisão} escolhendo a pergunta de maior ganho de informação.
+  \item Implementar o ID3 e a busca de cortes \textbf{do zero}.
+  \item Entender o \textbf{sobreajuste} e escolher a profundidade com validação cruzada.
+  \item Construir a \textbf{curva ROC} à mão e interpretar a AUC como uma probabilidade.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Roteiro dos 200 minutos}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Tempo & Bloco & Conteúdo\\
+\midrule
+0--10    & Abertura    & O jogo das perguntas com o dado\\
+10--55   & Teoria 1    & Informação, entropia, ganho de informação, ID3\\
+55--105  & Co-coding 1 & Entropia, ganho e ID3 do zero no ``jogar tênis''\\
+105--115 & Intervalo   & \\
+115--150 & Teoria 2    & Cortes contínuos, sobreajuste, validação cruzada, ROC\\
+150--190 & Co-coding 2 & Câncer de mama: profundidade, ROC e AUC à mão\\
+190--200 & Fechamento  & Marco 3: o primeiro modelo do grupo\\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Entropia}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{O jogo das perguntas}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\centering
+\begin{tikzpicture}[level distance=9mm, level 1/.style={sibling distance=30mm}, level 2/.style={sibling distance=15mm}, level 3/.style={sibling distance=8mm}, every node/.style={font=\scriptsize},
+  q/.style={draw=Suave, rounded corners=2pt, fill=Faixa, inner sep=2pt},
+  f/.style={circle, fill=Azul, text=black, inner sep=1.5pt, font=\scriptsize\bfseries}]
+\node[q] {$\le 3$?}
+  child {node[q] {$\le 1$?}
+    child {node[f] {1}}
+    child {node[q] {$= 2$?}
+      child {node[f] {2}}
+      child {node[f] {3}}}}
+  child {node[q] {$\le 4$?}
+    child {node[f] {4}}
+    child {node[q] {$= 5$?}
+      child {node[f] {5}}
+      child {node[f] {6}}}};
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.5\textwidth}
+\small
+\begin{itemize}
+  \item Faces 1 e 4: \textbf{2} perguntas. As outras: \textbf{3}.
+  \item Média: $\frac{2\cdot 2 + 4\cdot 3}{6} = 2{,}67$ perguntas.
+  \item Nenhuma estratégia faz melhor que
+  \[ \log_2 6 = 2{,}58 \text{ bits} \]
+  (Shannon, 1948).
+  \item Uma árvore de decisão é exatamente isto: \az{uma sequência de perguntas}.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Qual manchete traz mais informação?}
+\centering\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Manchete & $p$ antes da notícia & $-\log_2 p$\\
+\midrule
+``O sol nasceu hoje'' & $\approx 1$ & \ve{$\approx 0$ bit}\\[0.3em]
+``\az{Estados Unidos} invadem a \rs{Venezuela}'' & $1/20$ & \la{4,3 bits}\\[0.3em]
+``\rs{Venezuela} invade os \az{Estados Unidos}'' & $1/1\,000\,000$ & \rs{19,9 bits}\\
+\bottomrule
+\end{tabular}\\[1em]
+\begin{itemize}
+  \item As duas manchetes têm as mesmas palavras. O que muda é a \textbf{probabilidade}.
+  \item Quanto menos provável o evento, mais ele nos \textbf{surpreende}, e mais informação traz.
+  \item Informação não é sobre o \emph{significado} da mensagem, é sobre o quanto ela \textbf{reduz a nossa incerteza}.
+\end{itemize}
+\vspace{0.3em}
+\footnotesize\color{Suave} Probabilidades ilustrativas, para discussão em sala.
+\end{frame}
+
+\begin{frame}{Informação é surpresa}
+Quanto aprendemos ao observar um evento de probabilidade $p$?
+\[
+I(p) = -\log_2 p \quad \text{bits}
+\]
+\begin{itemize}
+  \item Evento certo ($p = 1$): nenhuma surpresa, $I = 0$.
+  \item Moeda honesta: $I = 1$ bit. Face de um dado honesto: $\log_2 6 = 2{,}58$ bits.
+  \item Eventos independentes: as probabilidades \textbf{multiplicam}, as informações \textbf{somam}.
+\end{itemize}
+\vspace{0.5em}
+A \textbf{entropia} é a surpresa média:
+\[
+H(X) = \mathbb{E}\big[-\log_2 p(X)\big] = -\sum_{i} p_i \log_2 p_i,
+\qquad 0 \log_2 0 \equiv 0
+\]
+\end{frame}
+
+\begin{frame}[plain]
+\begin{tikzpicture}[remember picture,overlay]
+  \fill[black] (current page.south west) rectangle (current page.north east);
+  \node at ($(current page.center)+(0,-0.05)$) {\includegraphics[width=0.9\paperwidth]{figuras/fig_acao_dados.pdf}};
+  \node[anchor=north, font=\small\bfseries, text=white, text width=0.94\paperwidth, align=center] at ($(current page.north)+(0,-0.2)$)
+    {De volta ao dado da ação (Aula 1): 120 dias, \textcolor{Azul}{par = alta}, \textcolor{Rosa}{ímpar = queda}.};
+  \node[anchor=south, font=\small, text=Laranja, text width=0.94\paperwidth, align=center] at ($(current page.south)+(0,0.15)$)
+    {Quanta incerteza tem este dado? Mais ou menos que um dado honesto?\\ Aposte antes de calcular.};
+\end{tikzpicture}
+\end{frame}
+
+\begin{frame}{Entropia: da moeda ao dado da ação}
+\figura{0.98\textwidth}{fig_entropia.pdf}
+\vspace{-1em}
+\small
+\begin{itemize}
+  \item Máxima quando tudo é igualmente provável; zero quando não há dúvida.
+  \item O dado da ação (Aula 1) tem 2,56 bits, quase o máximo de 2,58: \textbf{prever a face de amanhã é quase impossível}.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{A entropia é a base da teoria da informação}
+\small Em 1948, Shannon definiu informação como redução de incerteza, e a entropia virou a grandeza central de uma teoria nova:
+\begin{itemize}
+  \item \textbf{Compressão}: nenhum código sem perdas usa, em média, menos que $H$ bits por símbolo. É o limite de todo \texttt{.zip}.
+  \item \textbf{Comunicação}: a capacidade de um canal com ruído, $C = \max I(X;Y)$, é escrita com entropias. Wi-Fi e 5G vivem perto desse limite.
+  \item \textbf{Aprendizado de máquina}:
+  \begin{itemize}\footnotesize
+    \item o \textbf{ganho de informação} das árvores é a \textbf{informação mútua} $I(Y;A) = H(Y) - H(Y \mid A)$;
+    \item a \textbf{entropia cruzada} $-\sum_i y_i \log \hat p_i$ é a função de perda da regressão logística e das redes neurais;
+    \item a \textbf{divergência KL} mede a distância entre a crença e os dados.
+  \end{itemize}
+\end{itemize}
+\vspace{0.3em}
+\footnotesize\color{Suave} O nome veio da física. Segundo um relato de Tribus, von Neumann teria aconselhado Shannon:
+``chame de entropia; ninguém sabe o que entropia é de verdade, então numa discussão você sempre terá vantagem''.
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Árvores de decisão}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Jogamos tênis hoje?}
+\begin{columns}[T]
+\begin{column}{0.55\textwidth}
+\scriptsize
+\begin{tabular}{@{}lllll@{}}
+\toprule
+Tempo & Temp. & Umidade & Vento & Jogar\\
+\midrule
+Ensolarado & Quente & Alta & Fraco & \rs{Não}\\
+Ensolarado & Quente & Alta & Forte & \rs{Não}\\
+Nublado & Quente & Alta & Fraco & \az{Sim}\\
+Chuvoso & Amena & Alta & Fraco & \az{Sim}\\
+Chuvoso & Fria & Normal & Fraco & \az{Sim}\\
+Chuvoso & Fria & Normal & Forte & \rs{Não}\\
+Nublado & Fria & Normal & Forte & \az{Sim}\\
+Ensolarado & Amena & Alta & Fraco & \rs{Não}\\
+Ensolarado & Fria & Normal & Fraco & \az{Sim}\\
+Chuvoso & Amena & Normal & Fraco & \az{Sim}\\
+Ensolarado & Amena & Normal & Forte & \az{Sim}\\
+Nublado & Amena & Alta & Forte & \az{Sim}\\
+Nublado & Quente & Normal & Fraco & \az{Sim}\\
+Chuvoso & Amena & Alta & Forte & \rs{Não}\\
+\bottomrule
+\end{tabular}
+\end{column}
+\begin{column}{0.42\textwidth}
+\small
+\begin{itemize}
+  \item 14 dias, 9 \az{Sim} e 5 \rs{Não}.
+  \item Incerteza antes de perguntar:
+  \[ H(S) = -\tfrac{9}{14}\log_2\tfrac{9}{14} - \tfrac{5}{14}\log_2\tfrac{5}{14} = 0{,}940 \]
+  \item Qual pergunta fazer \textbf{primeiro}?
+\end{itemize}
+\vspace{0.5em}
+\footnotesize\color{Suave} J.~R.~Quinlan, 1986; T.~Mitchell, \emph{Machine Learning}, 1997, tab.~3.2.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Ganho de informação}
+A melhor pergunta é a que mais \textbf{reduz a entropia}:
+\[
+G(S, A) = H(S) - \sum_{v \in \text{valores}(A)} \frac{|S_v|}{|S|}\, H(S_v)
+\]
+\small Para \texttt{Tempo}:\\[0.3em]
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Valor & Sim / Não & $|S_v|/|S|$ & $H(S_v)$\\
+\midrule
+Ensolarado & 2 / 3 & 5/14 & 0,971\\
+Nublado    & 4 / 0 & 4/14 & 0\\
+Chuvoso    & 3 / 2 & 5/14 & 0,971\\
+\bottomrule
+\end{tabular}
+\[
+G(S, \text{Tempo}) = 0{,}940 - \tfrac{5}{14}\,0{,}971 - \tfrac{4}{14}\,0 - \tfrac{5}{14}\,0{,}971 = 0{,}247 \text{ bits}
+\]
+\end{frame}
+
+\begin{frame}{A primeira pergunta e a árvore}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\figura{\textwidth}{fig_ganho_tenis.pdf}
+\small Repetimos o cálculo \textbf{dentro de cada ramo}, só com os dias daquele ramo, até a entropia zerar.
+\end{column}
+\begin{column}{0.5\textwidth}
+\centering
+\begin{tikzpicture}[level distance=13mm, every node/.style={font=\scriptsize},
+  q/.style={draw=Suave, rounded corners=2pt, fill=Faixa, inner sep=3pt},
+  s/.style={fill=Azul, text=black, rounded corners=2pt, inner sep=2pt, font=\scriptsize\bfseries},
+  n/.style={fill=Rosa, text=black, rounded corners=2pt, inner sep=2pt, font=\scriptsize\bfseries},
+  edge from parent/.style={draw=Suave}]
+\node[q] {Tempo}
+  child[sibling distance=18mm] {node[q] {Umidade}
+    child[sibling distance=10mm] {node[n] {Não} edge from parent node[left, font=\tiny] {Alta}}
+    child[sibling distance=10mm] {node[s] {Sim} edge from parent node[right, font=\tiny] {Normal}}
+    edge from parent node[left, font=\tiny] {Ensolarado}}
+  child[sibling distance=18mm] {node[s] {Sim} edge from parent node[right, font=\tiny, xshift=-1mm] {Nublado}}
+  child[sibling distance=18mm] {node[q] {Vento}
+    child[sibling distance=10mm] {node[n] {Não} edge from parent node[left, font=\tiny] {Forte}}
+    child[sibling distance=10mm] {node[s] {Sim} edge from parent node[right, font=\tiny] {Fraco}}
+    edge from parent node[right, font=\tiny] {Chuvoso}};
+\end{tikzpicture}\\[0.5em]
+\small A temperatura nunca é usada.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{O algoritmo ID3}
+\small
+\textbf{ID3}($S$, atributos):
+\begin{enumerate}
+  \item Se todos os exemplos de $S$ têm a mesma classe: devolva uma \textbf{folha} com essa classe.
+  \item Se não sobram atributos: devolva uma folha com a \textbf{classe mais comum}.
+  \item Escolha $A^* = \argmax_A G(S, A)$.
+  \item Para cada valor $v$ de $A^*$: crie um ramo com ID3($S_v$, atributos $- \{A^*\}$).
+\end{enumerate}
+\vspace{0.5em}
+\begin{itemize}
+  \item É \textbf{guloso}: escolhe a melhor pergunta agora, sem olhar adiante.
+  \item É \textbf{recursivo}: cada ramo é um problema menor do mesmo tipo.
+  \item Cabe em 20 linhas de Python. Vamos escrevê-lo no co-coding.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Entropia ou Gini?}
+O scikit-learn usa por padrão a \textbf{impureza de Gini}:
+\[
+\text{Gini}(S) = 1 - \sum_i p_i^2
+\qquad\text{vs.}\qquad
+H(S) = -\sum_i p_i \log_2 p_i
+\]
+\begin{itemize}
+  \item Gini: probabilidade de errar ao sortear um rótulo de acordo com as proporções do nó.
+  \item As duas são máximas com classes equilibradas e zero em nós puros.
+  \item Na prática escolhem quase sempre as mesmas perguntas; Gini evita o logaritmo.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Um erro do material anterior}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\textbf{Codificar categorias como números}\\[0.3em]
+\footnotesize\texttt{LabelEncoder} transforma Tempo em
+\{Chuvoso: 0, Ensolarado: 1, Nublado: 2\}. A árvore do scikit-learn então pergunta
+``\texttt{Tempo <= 0.5}?'', como se houvesse uma \textbf{ordem} entre os climas.\\[0.3em]
+\small\ve{Correção}: \texttt{pd.get\_dummies} (uma coluna 0/1 por valor) ou o ID3 com categorias, que escreveremos.
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Entropia com $p = 0$}\\[0.3em]
+\footnotesize \texttt{-P*np.log2(P)} com \texttt{P = 0} dá \texttt{nan}: $0 \cdot (-\infty)$.
+Um nó puro, o caso mais importante, quebra a conta.\\[0.3em]
+\small\ve{Correção}: usar a convenção $0 \log 0 = 0$, que é o limite
+\[ \lim_{p\to 0^+} p \log p = 0 \]
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Atributos contínuos: onde cortar?}
+\small Para um atributo numérico, testamos os \textbf{pontos médios} entre valores consecutivos e ficamos com o de maior ganho:
+\[
+c^* = \argmax_c\; H(S) - \tfrac{|S_{\le c}|}{|S|} H(S_{\le c}) - \tfrac{|S_{> c}|}{|S|} H(S_{> c})
+\]
+\vspace{-1em}
+\figura{0.78\textwidth}{fig_corte.pdf}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Profundidade e sobreajuste}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Dados reais: câncer de mama de Wisconsin}
+\begin{itemize}
+  \item 569 biópsias por agulha fina; 212 \rs{malignas} e 357 \az{benignas}.
+  \item 30 atributos medidos na imagem dos núcleos celulares: raio, textura, perímetro, área, concavidade\ldots,
+  cada um como média, desvio e \textbf{pior} valor.
+  \item Separação estratificada: 426 para treino e 143 para teste (semente 2026).
+  \item Arquivo do curso: \texttt{dados/bcw.csv}; também vem no scikit-learn.
+\end{itemize}
+\vspace{0.5em}
+\footnotesize\color{Suave} W.~Wolberg, O.~Mangasarian, N.~Street, W.~Street. UCI Machine Learning Repository, 1995.
+Licença CC BY 4.0. doi:10.24432/C5DW2B
+\end{frame}
+
+\begin{frame}{Mais perguntas, fronteiras mais recortadas}
+\figura{\textwidth}{fig_fronteira.pdf}
+\vspace{-1em}
+\small Com 2 atributos: a árvore funda acerta \textbf{100\% do treino} e não melhora no teste.
+Ela decorou casos isolados: cada retângulo pequeno é um paciente.
+\end{frame}
+
+\begin{frame}{Escolhendo a profundidade sem olhar o teste}
+\begin{columns}[c]
+\begin{column}{0.58\textwidth}
+\figura{\textwidth}{fig_profundidade.pdf}
+\end{column}
+\begin{column}{0.4\textwidth}
+\small
+\textbf{Validação cruzada} com $K = 5$: o treino é dividido em 5 partes; cada parte valida o modelo treinado nas outras 4.
+\[ \widehat{\text{acc}}_{CV} = \frac{1}{K}\sum_{k=1}^{K} \text{acc}_k \]
+\end{column}
+\end{columns}
+\vspace{-0.5em}
+\small
+\begin{itemize}
+  \item A acurácia de treino sempre sobe; a de validação para de subir em 3 ou 4 níveis.
+  \item O \textbf{teste} só é usado uma vez, no fim. Escolher a profundidade olhando o teste é vazamento, como na Aula 1.
+\end{itemize}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{A curva ROC}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Do escore à decisão}
+Quase todo classificador entrega um \textbf{escore}, uma estimativa de $P(\text{maligno} \mid \mathbf{x})$.
+Na árvore, é a fração de malignos na folha. A decisão depende de um \textbf{limiar} $L$:
+\[
+\hat y = \begin{cases} \text{maligno} & \text{se } s(\mathbf{x}) \ge L\\ \text{benigno} & \text{caso contrário} \end{cases}
+\]
+Para cada limiar, duas taxas:
+\[
+\text{TVP} = \frac{VP}{VP + FN} \;\;(\text{revocação}),
+\qquad
+\text{TFP} = \frac{FP}{FP + VN}
+\]
+\small Na Aula 2 movemos o limiar à mão. A curva ROC mostra \textbf{todos os limiares de uma vez}.
+\end{frame}
+
+\begin{frame}{Construindo a curva ROC}
+\figura{0.98\textwidth}{fig_roc_construcao.pdf}
+\vspace{-1em}
+\small
+\begin{itemize}
+  \item Um modelo fraco de propósito: regressão logística com \textbf{só a textura}.
+  \item Baixar o limiar acha mais malignos (TVP sobe) e assusta mais benignos (TFP sobe).
+  \item A diagonal é o sorteio: um classificador que não olha o paciente.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{A AUC é uma probabilidade}
+A área sob a curva tem uma leitura direta:
+\[
+\text{AUC} = P\big(s(\mathbf{x}^{+}) > s(\mathbf{x}^{-})\big)
+\approx \frac{1}{n_+ n_-} \sum_{i \in +}\sum_{j \in -} \Big[\mathbb{1}(s_i > s_j) + \tfrac{1}{2}\mathbb{1}(s_i = s_j)\Big]
+\]
+\begin{itemize}
+  \item Sorteie um maligno e um benigno: AUC é a chance de o maligno receber o escore maior.
+  \item AUC = 0,5: sorteio. AUC = 1: separação perfeita.
+  \item Não depende do limiar nem da proporção das classes. Por isso também \textbf{não diz} qual limiar usar.
+\end{itemize}
+\small\color{Suave} É a estatística de Mann--Whitney. Vamos calculá-la pelos pares e pela área e conferir que dão o mesmo número.
+\end{frame}
+
+\begin{frame}{Comparando modelos}
+\begin{columns}[c]
+\begin{column}{0.52\textwidth}
+\figura{\textwidth}{fig_roc_modelos.pdf}
+\end{column}
+\begin{column}{0.46\textwidth}
+\small
+\begin{itemize}
+  \item A árvore de profundidade 3 tem só \textbf{5 escores distintos}: a curva é feita de poucos degraus.
+  \item Naive Bayes e regressão logística dão escores contínuos e AUC perto de 0,99.
+  \item Com a textura sozinha, AUC 0,75: informação há, mas pouca.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Qual ponto da curva usar?}
+O limiar vem do \textbf{custo do erro}, como na Aula 2. Com custos $C_{FN}$ e $C_{FP}$ e $n_+$ malignos e $n_-$ benignos:
+\[
+\text{Custo}(L) = C_{FN}\, n_+\, \big(1 - \text{TVP}(L)\big) + C_{FP}\, n_-\, \text{TFP}(L)
+\]
+\begin{itemize}
+  \item Pontos de mesmo custo formam retas com inclinação $\dfrac{C_{FP}\, n_-}{C_{FN}\, n_+}$.
+  \item Num rastreamento de câncer, $C_{FN} \gg C_{FP}$: a reta fica quase deitada e o ponto ótimo sobe para a direita.
+  \item O limiar se escolhe na \textbf{validação}; o teste só confirma.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Os limites de uma árvore}
+\figura{0.98\textwidth}{fig_instabilidade.pdf}
+\vspace{-1em}
+\small
+\begin{itemize}
+  \item 200 árvores de profundidade 3, cada uma treinada numa reamostragem do mesmo treino.
+  \item A pergunta da raiz muda em mais da metade delas; a acurácia vai de 0,89 a 0,96.
+  \item Uma árvore é fácil de explicar e \textbf{instável}. Na Aula 4, vamos usar essa instabilidade a nosso favor: muitas árvores votando.
+\end{itemize}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Mão no código}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Co-coding}
+\small Notebook: \texttt{aulas/aula03/notebooks/aula03\_aluno.ipynb}\\[0.5em]
+\begin{enumerate}
+  \item \textbf{Entropia} com a convenção $0 \log 0 = 0$, conferida no dado honesto e no dado da ação.
+  \item \textbf{Ganho de informação} no ``jogar tênis'', conferido com a conta do slide.
+  \item \textbf{ID3 do zero}: a árvore recursiva como dicionário.
+  \item \textbf{Melhor corte} em um atributo contínuo.
+  \item \textbf{Profundidade} por validação cruzada no câncer de mama.
+  \item \textbf{Curva ROC à mão} e AUC pela área e pelos pares.
+  \item \textbf{Limiar pelo custo}, escolhido na validação.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Projeto integrador: marco 3}
+\begin{itemize}
+  \item O \textbf{primeiro modelo} do grupo: uma árvore rasa, que dá para desenhar e explicar.
+  \item Profundidade escolhida por \textbf{validação cruzada}; teste separado desde o início.
+  \item Comparação com a \textbf{linha de base} do marco 2.
+  \item Se o problema for de classificação: curva ROC e o \textbf{limiar} escolhido pelo custo do erro.
+  \item Uma frase para o decisor: quais perguntas a árvore faz, e quais dados elas usam?
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Para casa}
+\begin{itemize}
+  \item Calcule o ganho de informação de \texttt{Dia} (D1, D2, \ldots) no ``jogar tênis''. Ele é o maior de todos. Por que essa pergunta é inútil? (Leia sobre a \emph{razão de ganho} do C4.5.)
+  \item Refaça a árvore do câncer de mama com \texttt{criterion='gini'}. As perguntas mudam?
+  \item Construa a curva ROC do Naive Bayes da Aula 2 nas avaliações da B2W. Qual a AUC?
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Referências}
+\small
+\begin{itemize}
+  \item C.~E.~Shannon. A mathematical theory of communication. \emph{Bell System Technical Journal}, 27, 1948.
+  \item J.~R.~Quinlan. Induction of decision trees. \emph{Machine Learning}, 1(1):81--106, 1986.
+  \item T.~Mitchell. \emph{Machine Learning}. McGraw-Hill, 1997, cap. 3.
+  \item W.~Street, W.~Wolberg, O.~Mangasarian. Nuclear feature extraction for breast tumor diagnosis. \emph{SPIE}, 1993.
+  \item T.~Fawcett. An introduction to ROC analysis. \emph{Pattern Recognition Letters}, 27(8), 2006.
+  \item M.~Tribus, E.~C.~McIrvine. Energy and information. \emph{Scientific American}, 225(3), 1971.
+  \item T.~Hastie, R.~Tibshirani, J.~Friedman. \emph{The Elements of Statistical Learning}, 2.\textsuperscript{a} ed., cap. 9.2.
+\end{itemize}
+\end{frame}
+
+\end{document}

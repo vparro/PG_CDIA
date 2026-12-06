@@ -1,0 +1,397 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%  Projetos em Ciência de Dados - Aula 05 - Gradiente: o que é uma máquina aprender
+%  Compilar com XeLaTeX:  xelatex aula05.tex  (duas vezes)
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\documentclass[10pt,aspectratio=43]{beamer}
+\usetheme[background=dark,numbering=counter,progressbar=none,block=fill]{metropolis}
+
+\usepackage{fontspec}
+\setsansfont{TeX Gyre Heros}
+\setmonofont{Latin Modern Mono}
+\usepackage[brazil]{babel}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\usepackage{graphicx}
+
+%%%%%%% Paleta da apresentação
+
+\definecolor{Rosa}{HTML}{FF5CA8}
+\definecolor{Azul}{HTML}{1FA2FF}
+\definecolor{Laranja}{HTML}{FFA31A}
+\definecolor{Verde}{HTML}{6CC04A}
+\definecolor{Faixa}{HTML}{191919}
+\definecolor{Suave}{HTML}{8C8C8C}
+
+\setbeamercolor{background canvas}{bg=black}
+\setbeamercolor{normal text}{fg=white,bg=black}
+\setbeamercolor{frametitle}{bg=Faixa,fg=white}
+\setbeamercolor{title separator}{fg=Rosa}
+\setbeamercolor{alerted text}{fg=Azul}
+\setbeamercolor{example text}{fg=Laranja}
+\setbeamercolor{block title}{bg=Faixa,fg=white}
+\setbeamercolor{block body}{bg=Faixa!60!black,fg=white}
+\setbeamercolor{footnote}{fg=Suave}
+\setbeamerfont{frametitle}{series=\bfseries,size=\normalsize}
+\setbeamerfont{title}{series=\bfseries}
+\setbeamertemplate{enumerate item}{\color{Suave}\insertenumlabel.}
+\setbeamertemplate{itemize item}{\color{Rosa}\textbullet}
+
+\newcommand{\az}[1]{\textcolor{Azul}{#1}}
+\newcommand{\la}[1]{\textcolor{Laranja}{#1}}
+\newcommand{\rs}[1]{\textcolor{Rosa}{#1}}
+\newcommand{\ve}[1]{\textcolor{Verde}{#1}}
+\newcommand{\figura}[2]{\begin{center}\includegraphics[width=#1]{figuras/#2}\end{center}}
+\newcommand{\argmax}{\operatorname*{arg\,max}}
+
+\title{Gradiente}
+\subtitle{O que é uma \az{máquina} \la{aprender}, e o que fazer com classes \rs{desbalanceadas}}
+\author{V.C.Parro}
+\institute{Projetos em Ciência de Dados $\cdot$ Aula 05}
+\date{}
+\addtobeamertemplate{title page}{}{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=south east] at ($(current page.south east)+(-0.7,0.9)$)
+      {\includegraphics[height=0.75cm]{figuras/logo_maua_branco.png}};
+  \end{tikzpicture}}
+
+\begin{document}
+
+\maketitle
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Questão da aula}
+\centering
+\large Você está numa montanha, no meio de um \textbf{nevoeiro}, e precisa chegar ao vale.\\[0.8em]
+\normalsize Não enxerga nada. Só sente a \textbf{inclinação} do chão sob os pés.\\[1.5em]
+\small\color{Suave} Qual é a sua estratégia? Que tamanho de passo você dá?\\
+E se o vale for estreito e comprido? E se houver mais de um vale?
+\end{frame}
+
+\begin{frame}{Objetivos}
+\begin{enumerate}
+  \item Entender \textbf{aprender} como \textbf{minimizar uma função de custo}.
+  \item Derivar o custo da regressão logística a partir da \textbf{verossimilhança}.
+  \item Calcular o \textbf{gradiente} à mão, conferi-lo numericamente e \textbf{ver} a descida no plano $(w, b)$.
+  \item Entender o papel da \textbf{taxa de aprendizado}, da \textbf{escala} e dos \textbf{mini-lotes}.
+  \item Tratar \textbf{classes desbalanceadas} sabendo o que pesos e limiares fazem com as probabilidades.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Roteiro dos 200 minutos}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Tempo & Bloco & Conteúdo\\
+\midrule
+0--10    & Abertura    & A montanha no nevoeiro\\
+10--55   & Teoria 1    & Verossimilhança, custo, derivada, gradiente\\
+55--105  & Co-coding 1 & Custo, gradiente e descida do zero no vinho\\
+105--115 & Intervalo   & \\
+115--150 & Teoria 2    & Taxa, escala, mini-lotes, não convexidade, desbalanceamento\\
+150--190 & Co-coding 2 & Vinhos bons são raros: pesos, limiar e calibração\\
+190--200 & Fechamento  & Marco 5: o que o modelo do grupo otimiza?\\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Aprender é minimizar}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Um vinho bom}
+\small 1599 vinhos tintos portugueses (\emph{vinho verde}), com 11 medidas químicas e a nota de especialistas.
+Chamamos de \az{bom} o vinho com nota 7 ou mais: \textbf{13,6\%} dos vinhos.
+\figura{0.82\textwidth}{fig_dados_sigmoide.pdf}
+\vspace{-1em}
+\small Com um atributo, o teor alcoólico $x$, o modelo tem só \textbf{dois parâmetros}:
+\[
+\hat p(x) = \sigma(w x + b) = \frac{1}{1 + e^{-(w x + b)}}
+\]
+\footnotesize\color{Suave} P.~Cortez et al. Modeling wine preferences by data mining from physicochemical properties.
+\emph{Decision Support Systems}, 47(4), 2009. UCI, CC BY 4.0.
+\end{frame}
+
+\begin{frame}{Da verossimilhança ao custo}
+\small Cada vinho é um lançamento de moeda com probabilidade $\hat p_i$ de ser bom (Aula 1). A verossimilhança dos dados é
+\[
+\mathcal{L}(w, b) = \prod_{i=1}^{n} \hat p_i^{\,y_i}\, (1 - \hat p_i)^{1 - y_i}
+\]
+Maximizar $\mathcal{L}$ é o mesmo que \textbf{minimizar} o custo
+\[
+J(w, b) = -\frac{1}{n} \log \mathcal{L} = -\frac{1}{n} \sum_{i=1}^{n} \Big[ y_i \log \hat p_i + (1 - y_i) \log (1 - \hat p_i) \Big]
+\]
+\begin{itemize}
+  \item É a \textbf{entropia cruzada} da Aula 3: a surpresa média do modelo diante dos rótulos reais.
+  \item Errar com confiança custa caro: $\hat p = 0{,}01$ para um vinho bom custa $-\log 0{,}01 = 4{,}6$.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{A superfície de custo}
+\figura{0.98\textwidth}{fig_superficie.pdf}
+\vspace{-1em}
+\small
+\begin{itemize}
+  \item Cada ponto $(w, b)$ é um modelo diferente; a altura é o seu custo nos 1199 vinhos de treino.
+  \item Aprender é encontrar o ponto mais baixo: \ve{$\bigstar$}. As setas mostram $-\nabla J$, a direção de descida mais íngreme.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{O gradiente}
+\small O gradiente reúne as derivadas parciais:
+\(
+\nabla J = \Big( \frac{\partial J}{\partial w},\; \frac{\partial J}{\partial b} \Big)
+\).
+Pela série de Taylor, um passo pequeno $\boldsymbol{\delta}$ muda o custo em
+\[
+J(\boldsymbol{\theta} + \boldsymbol{\delta}) \approx J(\boldsymbol{\theta}) + \nabla J(\boldsymbol{\theta}) \cdot \boldsymbol{\delta}
+\]
+\begin{itemize}
+  \item Para um passo de tamanho fixo, $\nabla J \cdot \boldsymbol{\delta}$ é mínimo quando $\boldsymbol{\delta}$ aponta para $-\nabla J$.
+  \item O gradiente é \textbf{perpendicular} às curvas de nível: é a inclinação que o pé sente no nevoeiro.
+  \item No mínimo, $\nabla J = \mathbf{0}$: o chão é plano em todas as direções.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Derivando à mão}
+\small Com $z_i = w x_i + b$ e $\hat p_i = \sigma(z_i)$, três fatos:
+\[
+\sigma'(z) = \sigma(z)\big(1 - \sigma(z)\big),
+\qquad
+\frac{\partial \ell_i}{\partial \hat p_i} = -\frac{y_i}{\hat p_i} + \frac{1 - y_i}{1 - \hat p_i},
+\qquad
+\frac{\partial z_i}{\partial w} = x_i
+\]
+Pela regra da cadeia, $\frac{\partial \ell_i}{\partial z_i} = \frac{\partial \ell_i}{\partial \hat p_i}\,\sigma'(z_i) = \hat p_i - y_i$, e então
+\[
+\boxed{\;
+\frac{\partial J}{\partial w} = \frac{1}{n}\sum_{i=1}^{n} (\hat p_i - y_i)\, x_i,
+\qquad
+\frac{\partial J}{\partial b} = \frac{1}{n}\sum_{i=1}^{n} (\hat p_i - y_i)
+\;}
+\]
+\begin{itemize}
+  \item O gradiente é o \textbf{erro} $(\hat p_i - y_i)$ ponderado pela entrada. Quem errou mais empurra mais.
+  \item É a mesma forma da regressão linear com mínimos quadrados. Não é coincidência: as duas vêm de uma verossimilhança.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Descida do gradiente}
+\begin{columns}[c]
+\begin{column}{0.5\textwidth}
+\small
+\textbf{Algoritmo}
+\begin{enumerate}
+  \item Comece em um ponto $\boldsymbol{\theta}_0$.
+  \item Repita:
+  \[ \boldsymbol{\theta}_{k+1} = \boldsymbol{\theta}_k - \eta\, \nabla J(\boldsymbol{\theta}_k) \]
+  \item Pare quando $\|\nabla J\|$ for pequeno ou o custo parar de cair.
+\end{enumerate}
+\end{column}
+\begin{column}{0.46\textwidth}
+\small
+\begin{itemize}
+  \item $\eta$ é a \textbf{taxa de aprendizado}: o tamanho do passo.
+  \item Não precisamos ver a montanha inteira: só a inclinação no ponto onde estamos.
+  \item Confira o gradiente com \textbf{diferenças finitas}:
+  \[ \frac{\partial J}{\partial w} \approx \frac{J(w + h, b) - J(w - h, b)}{2h} \]
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Na prática}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{O tamanho do passo}
+\figura{\textwidth}{fig_taxa.pdf}
+\vspace{-1em}
+\small
+\begin{itemize}
+  \item Pequena: anda na direção certa, mas não chega. Adequada: chega em 40 passos.
+  \item Grande demais: \textbf{passa do vale} e oscila de um lado para o outro. Um pouco maior, e diverge.
+  \item O limite depende da curvatura: $\eta < 2/\lambda_{\max}$, com $\lambda_{\max}$ o maior autovalor da hessiana de $J$. Aqui, $2/\lambda_{\max} = 10{,}3$.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{A escala dos atributos muda a montanha}
+\figura{0.98\textwidth}{fig_escala.pdf}
+\vspace{-1em}
+\small
+\begin{itemize}
+  \item Com o álcool em \% (de 8 a 15), $w$ e $b$ se compensam: o vale vira uma \textbf{calha} estreita e comprida.
+  O maior passo estável é pequeno demais para andar ao longo dela.
+  \item Padronizar, $x' = (x - \bar x)/s$, deixa as curvas de nível quase redondas. O mesmo mínimo, muito mais fácil de achar.
+  \item $\bar x$ e $s$ vêm \textbf{do treino}. O material anterior padronizava antes de separar o teste: vazamento.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Mini-lotes: o gradiente estocástico}
+\figura{0.95\textwidth}{fig_estocastico.pdf}
+\vspace{-1em}
+\small
+\begin{itemize}
+  \item Com milhões de exemplos, calcular o gradiente exato a cada passo é caro.
+  \item Um \textbf{mini-lote} de 32 exemplos dá uma estimativa ruidosa, mas barata: muitos passos por passada nos dados.
+  \item O caminho é tremido, mas chega antes. É assim que se treinam as redes neurais.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{E se houver mais de um vale?}
+\begin{columns}[c]
+\begin{column}{0.48\textwidth}
+\figura{\textwidth}{fig_nao_convexo.pdf}
+\end{column}
+\begin{column}{0.5\textwidth}
+\small
+\begin{itemize}
+  \item O custo da regressão logística é \textbf{convexo}: um único vale, e a descida sempre chega a ele.
+  \item Redes neurais e muitos outros modelos não são. O ponto de partida decide em qual vale você termina.
+  \item Quatro partidas, dois finais diferentes (\texttt{x}). O gradiente só conhece o chão sob os pés.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Classes desbalanceadas}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Vinhos bons são raros}
+\small Agora com os 11 atributos padronizados. Só 13,6\% dos vinhos são bons; a linha de base (``nenhum é bom'') acerta 86,5\%.
+\vspace{0.5em}
+\begin{center}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Modelo (limiar 0,5) & Acurácia & Revocação & Precisão & AUC\\
+\midrule
+Regressão logística & 0,90 & \rs{0,37} & 0,80 & 0,912\\
+Com pesos balanceados & 0,79 & \az{0,91} & 0,38 & 0,913\\
+\bottomrule
+\end{tabular}
+\end{center}
+\vspace{0.5em}
+Os pesos multiplicam o custo de cada exemplo pela raridade da sua classe:
+\[
+J_{\text{pesos}} = -\frac{1}{n}\sum_{i} \omega_{y_i} \Big[ y_i \log \hat p_i + (1-y_i) \log (1 - \hat p_i) \Big],
+\qquad
+\omega_c = \frac{n}{2\, n_c}
+\]
+\small Cada vinho bom pesa 3,7; cada um dos outros, 0,58. O gradiente tem a mesma forma, com os pesos.
+\end{frame}
+
+\begin{frame}{O que os pesos realmente fazem}
+\figura{\textwidth}{fig_desbalanceado.pdf}
+\vspace{-1em}
+\small
+\begin{itemize}
+  \item Os pesos \textbf{empurram todas as probabilidades para cima}: a média prevista vai de 0,14 (a taxa real) para 0,35.
+  \item O modelo com pesos encontra mais vinhos bons, mas as suas probabilidades deixam de ser probabilidades: \rs{descalibrado}.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Pesos ou limiar? Bayes responde}
+\begin{columns}[c]
+\begin{column}{0.44\textwidth}
+\figura{\textwidth}{fig_roc_pesos.pdf}
+\end{column}
+\begin{column}{0.54\textwidth}
+\footnotesize
+\begin{itemize}
+  \item As duas curvas ROC são a mesma (AUC 0,912 e 0,913): os pesos \textbf{não trazem informação nova}.
+  \item Por Bayes (Aula 2): chances \emph{a posteriori} = razão de verossimilhanças $\times$ chances \emph{a priori}.
+  Os pesos multiplicam a priori por $\omega_1/\omega_0 = n_0/n_1$:
+  \[ b_{\text{pesos}} \approx b + \log\frac{n_0}{n_1} \]
+  Medido: $1{,}75$. Previsto: $\log(1036/163) = 1{,}85$.
+  \item Sem pesos, com limiar $0{,}136$ ($\circ$), o modelo concorda com o de pesos em \textbf{98\%} das decisões.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{O que fazer com classes desbalanceadas}
+\small
+\begin{enumerate}
+  \item \textbf{Escolha a métrica antes do modelo}: revocação, precisão, F1, AUC. Nunca só acurácia (Aula 2).
+  \item \textbf{Treine o modelo normal} e mantenha as probabilidades calibradas.
+  \item \textbf{Escolha o limiar pelo custo do erro}, na validação (Aulas 2 e 3).
+  \item Pesos, sobreamostragem e SMOTE servem quando o modelo precisa de um empurrão para aprender a classe rara,
+  mas \textbf{descalibram} as probabilidades. Se a decisão usa o risco (``P(bom) = 0,3''), corrija ou evite.
+\end{enumerate}
+\vspace{0.5em}
+\footnotesize\color{Suave} R.~van den Goorbergh et al. The harm of class imbalance corrections for risk prediction models.
+\emph{JAMIA}, 29(9), 2022.
+\end{frame}
+
+\begin{frame}{Erros do material anterior}
+\small
+\begin{itemize}
+  \item \textbf{Padronizar antes de separar}: \texttt{StandardScaler().fit\_transform(X)} e só depois \texttt{train\_test\_split}.
+  A média e o desvio do teste vazam para o treino.\\
+  \ve{Correção}: ajustar o \texttt{StandardScaler} só no treino, ou usar um \texttt{Pipeline}.
+  \item \textbf{\texttt{KFold(n\_splits=10, random\_state=1)}} sem \texttt{shuffle=True}: nas versões atuais do scikit-learn, é erro.
+  \item A seção ``Balanceamento dos dados'' só contava as classes. Hoje ela tem o conteúdo desta aula.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Os limites da descida do gradiente}
+\small
+\begin{itemize}
+  \item \textbf{Ela só vê o chão sob os pés}: mínimos locais e platôs em custos não convexos.
+  \item \textbf{Hiperparâmetros}: taxa, tamanho do lote, número de passos. Cada um muda o resultado e precisa de validação.
+  \item \textbf{Ela minimiza o custo que você escreveu}, não o que você queria. Se o custo não reflete o custo do erro do negócio, o ótimo matemático é o ótimo errado.
+  \item \textbf{Ela está em toda parte}: redes neurais, e também o \emph{gradient boosting} da Aula 7, em que cada nova árvore aprende o gradiente do custo.
+\end{itemize}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Mão no código}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Co-coding}
+\small Notebook: \texttt{aulas/aula05/notebooks/aula05\_aluno.ipynb}\\[0.5em]
+\begin{enumerate}
+  \item \textbf{Sigmoide e entropia cruzada}, numericamente estáveis.
+  \item \textbf{Gradiente analítico}, conferido por diferenças finitas.
+  \item \textbf{Descida do gradiente} desenhada nas curvas de nível; três taxas de aprendizado.
+  \item \textbf{Padronização} com a média e o desvio do treino.
+  \item \textbf{Mini-lotes} e o custo por época.
+  \item \textbf{Regressão logística completa do zero}, conferida com o scikit-learn.
+  \item \textbf{Pesos e limiar}: revocação, calibração e o deslocamento do intercepto.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Projeto integrador: marco 5}
+\begin{itemize}
+  \item Qual \textbf{custo} o modelo do grupo minimiza? Ele reflete o custo do erro definido no marco 2?
+  \item As classes são desbalanceadas? Comparem: modelo normal com limiar escolhido pelo custo vs.\ modelo com pesos.
+  \item A decisão usa a \textbf{probabilidade} ou só a classe? Se usa a probabilidade, mostrem a curva de calibração.
+  \item Toda transformação (padronização, imputação) ajustada \textbf{só no treino}, dentro de um \texttt{Pipeline}.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Para casa}
+\begin{itemize}
+  \item Com dois atributos (álcool e sulfatos), o custo vive em 3 dimensões ($w_1, w_2, b$). Desenhe o corte $b$ fixo e a trajetória da descida.
+  \item Implemente o \textbf{momento}: $\mathbf{v}_{k+1} = \beta \mathbf{v}_k + \nabla J$, $\boldsymbol{\theta}_{k+1} = \boldsymbol{\theta}_k - \eta\, \mathbf{v}_{k+1}$. Ele ajuda na calha do álcool em \%?
+  \item Corrija as probabilidades do modelo com pesos subtraindo $\log(n_0/n_1)$ do intercepto. A calibração volta?
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Referências}
+\small
+\begin{itemize}
+  \item P.~Cortez, A.~Cerdeira, F.~Almeida, T.~Matos, J.~Reis. Modeling wine preferences by data mining from physicochemical properties. \emph{Decision Support Systems}, 47(4), 2009.
+  \item A.~Cauchy. Méthode générale pour la résolution des systèmes d'équations simultanées. \emph{Comptes Rendus}, 25, 1847.
+  \item L.~Bottou, F.~Curtis, J.~Nocedal. Optimization methods for large-scale machine learning. \emph{SIAM Review}, 60(2), 2018.
+  \item R.~van den Goorbergh et al. The harm of class imbalance corrections for risk prediction models. \emph{JAMIA}, 29(9), 2022.
+  \item C.~Elkan. The foundations of cost-sensitive learning. \emph{IJCAI}, 2001.
+  \item T.~Hastie, R.~Tibshirani, J.~Friedman. \emph{The Elements of Statistical Learning}, 2.\textsuperscript{a} ed., cap. 4.4.
+\end{itemize}
+\end{frame}
+
+\end{document}

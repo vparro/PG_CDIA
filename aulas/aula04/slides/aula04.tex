@@ -1,0 +1,383 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%  Projetos em Ciência de Dados - Aula 04 - Florestas: bootstrap, votação e a sabedoria das multidões
+%  Compilar com XeLaTeX:  xelatex aula04.tex  (duas vezes)
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\documentclass[10pt,aspectratio=43]{beamer}
+\usetheme[background=dark,numbering=counter,progressbar=none,block=fill]{metropolis}
+
+\usepackage{fontspec}
+\setsansfont{TeX Gyre Heros}
+\setmonofont{Latin Modern Mono}
+\usepackage[brazil]{babel}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\usepackage{graphicx}
+
+%%%%%%% Paleta da apresentação
+
+\definecolor{Rosa}{HTML}{FF5CA8}
+\definecolor{Azul}{HTML}{1FA2FF}
+\definecolor{Laranja}{HTML}{FFA31A}
+\definecolor{Verde}{HTML}{6CC04A}
+\definecolor{Faixa}{HTML}{191919}
+\definecolor{Suave}{HTML}{8C8C8C}
+
+\setbeamercolor{background canvas}{bg=black}
+\setbeamercolor{normal text}{fg=white,bg=black}
+\setbeamercolor{frametitle}{bg=Faixa,fg=white}
+\setbeamercolor{title separator}{fg=Rosa}
+\setbeamercolor{alerted text}{fg=Azul}
+\setbeamercolor{example text}{fg=Laranja}
+\setbeamercolor{block title}{bg=Faixa,fg=white}
+\setbeamercolor{block body}{bg=Faixa!60!black,fg=white}
+\setbeamercolor{footnote}{fg=Suave}
+\setbeamerfont{frametitle}{series=\bfseries,size=\normalsize}
+\setbeamerfont{title}{series=\bfseries}
+\setbeamertemplate{enumerate item}{\color{Suave}\insertenumlabel.}
+\setbeamertemplate{itemize item}{\color{Rosa}\textbullet}
+
+\newcommand{\az}[1]{\textcolor{Azul}{#1}}
+\newcommand{\la}[1]{\textcolor{Laranja}{#1}}
+\newcommand{\rs}[1]{\textcolor{Rosa}{#1}}
+\newcommand{\ve}[1]{\textcolor{Verde}{#1}}
+\newcommand{\figura}[2]{\begin{center}\includegraphics[width=#1]{figuras/#2}\end{center}}
+\newcommand{\argmax}{\operatorname*{arg\,max}}
+
+\title{Florestas}
+\subtitle{\az{Bootstrap}, \la{votação} e a sabedoria das \rs{multidões}}
+\author{V.C.Parro}
+\institute{Projetos em Ciência de Dados $\cdot$ Aula 04}
+\date{}
+\addtobeamertemplate{title page}{}{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=south east] at ($(current page.south east)+(-0.7,0.9)$)
+      {\includegraphics[height=0.75cm]{figuras/logo_maua_branco.png}};
+  \end{tikzpicture}}
+
+\begin{document}
+
+\maketitle
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Questão da aula}
+\centering
+\large Você precisa de um diagnóstico. Quem você consulta?\\[1.2em]
+\normalsize
+\begin{columns}[T]
+\begin{column}{0.42\textwidth}\centering
+\az{\textbf{Um especialista}}\\ que acerta \textbf{70\%} das vezes
+\end{column}
+\begin{column}{0.42\textwidth}\centering
+\la{\textbf{11 palpiteiros}}\\ que acertam \textbf{60\%} cada um,\\ e você fica com a maioria
+\end{column}
+\end{columns}
+\vspace{1.5em}
+\small\color{Suave} Faça a sua aposta. E o que precisaria ser verdade sobre os 11 para a sua aposta valer?
+\end{frame}
+
+\begin{frame}{Objetivos}
+\begin{enumerate}
+  \item Modelar a \textbf{votação} como um problema de probabilidade: o teorema do júri de Condorcet.
+  \item Entender por que a \textbf{independência} entre votantes é o que faz a multidão acertar.
+  \item Usar o \textbf{bootstrap} para criar diversidade e para medir a incerteza das métricas.
+  \item Construir \textbf{bagging} e \textbf{floresta aleatória} do zero, com estimativa \emph{out-of-bag}.
+  \item Ler a \textbf{importância} dos atributos sem cair em armadilhas.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Roteiro dos 200 minutos}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Tempo & Bloco & Conteúdo\\
+\midrule
+0--10    & Abertura    & Especialista ou multidão? O boi de Galton\\
+10--55   & Teoria 1    & Condorcet, correlação, tipos de votação, bootstrap\\
+55--105  & Co-coding 1 & Votação simulada e bootstrap do zero\\
+105--115 & Intervalo   & \\
+115--150 & Teoria 2    & Bagging, floresta aleatória, OOB, importância\\
+150--190 & Co-coding 2 & Diabetes: dados faltantes, floresta do zero, incerteza\\
+190--200 & Fechamento  & Marco 4: qualidade dos dados e o modelo do grupo\\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{A sabedoria das multidões}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{O boi de Galton}
+\begin{itemize}
+  \item Feira de Plymouth, Inglaterra, 1906: quanto pesa este boi depois de abatido?
+  \item \textbf{787} palpites válidos de fazendeiros, açougueiros e curiosos.
+  \item Mediana dos palpites: \la{\textbf{1207 libras}}. Peso real: \az{\textbf{1198 libras}}. Erro de 0,8\%.
+  \item Nenhum palpiteiro individual era tão bom quanto a multidão.
+\end{itemize}
+\vspace{1em}
+\small Galton queria mostrar que o povo erra. Acabou mostrando o contrário, desde que cada um \textbf{pense sozinho}.\\[1em]
+\footnotesize\color{Suave} F.~Galton. Vox populi. \emph{Nature}, 75:450--451, 1907.
+\end{frame}
+
+\begin{frame}{Modelando a votação}
+Queremos prever $y \in \{-1, +1\}$ a partir dos votos $X_1, \dots, X_n \in \{-1, +1\}$ de $n$ classificadores,
+cada um com $P(X_i = y) = p$. Duas hipóteses simplificadoras:
+\begin{enumerate}
+  \item Os votos são \textbf{independentes} quando condicionados a $y$.
+  \item O problema é balanceado: $P(y = +1) = P(y = -1) = \tfrac{1}{2}$.
+\end{enumerate}
+Com $n$ ímpar, a maioria acerta quando mais da metade acerta. O número de acertos é binomial:
+\[
+P(\text{maioria acerta}) = \sum_{k = (n+1)/2}^{n} \binom{n}{k}\, p^k (1-p)^{n-k}
+\]
+\small\color{Suave} Marquês de Condorcet, \emph{Essai sur l'application de l'analyse\ldots}, 1785.
+\end{frame}
+
+\begin{frame}{O teorema do júri}
+\begin{columns}[c]
+\begin{column}{0.6\textwidth}
+\figura{\textwidth}{fig_condorcet.pdf}
+\end{column}
+\begin{column}{0.38\textwidth}
+\small
+\begin{itemize}
+  \item 11 palpiteiros de 60\%: a maioria acerta \textbf{75,3\%}. Melhor que o especialista.
+  \item Com 101: \textbf{97,9\%}.
+  \item Se $p < 0{,}5$, a multidão converge para o \rs{erro}: 11 votantes de 45\% acertam só 36,7\%.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{A hipótese que quebra: independência}
+\begin{columns}[c]
+\begin{column}{0.58\textwidth}
+\figura{\textwidth}{fig_correlacao.pdf}
+\end{column}
+\begin{column}{0.4\textwidth}
+\small Simulação: votantes de 60\% com correlação $\rho$ entre si. Para a média de $B$ modelos com variância $\sigma^2$ cada:
+\[
+\operatorname{Var}\big(\bar f\big) = \rho\,\sigma^2 + \frac{1-\rho}{B}\,\sigma^2
+\]
+\end{column}
+\end{columns}
+\small
+\begin{itemize}
+  \item Aumentar $B$ só reduz o segundo termo. O primeiro, $\rho\sigma^2$, não sai do lugar.
+  \item Onze cópias do mesmo especialista valem um especialista. \textbf{Diversidade é o que importa.}
+\end{itemize}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Formas de votar}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Três formas de votar}
+\small
+\textbf{Maioria (\emph{hard voting})}: vence a classe mais votada.
+\[ \hat y = \operatorname{moda}\{C_1(\mathbf{x}), \dots, C_n(\mathbf{x})\} \]
+\textbf{Maioria ponderada}: cada classificador $j$ tem peso $w_j$.
+\[ \hat y = \argmax_c \sum_j w_j\, \mathbb{1}\big(C_j(\mathbf{x}) = c\big) \]
+\textbf{Média das probabilidades (\emph{soft voting})}: usa a confiança de cada um.
+\[ \hat y = \argmax_c \frac{\sum_j w_j\, P_j(c \mid \mathbf{x})}{\sum_j w_j} \]
+\footnotesize Exemplo: votos com probabilidades 0,9; 0,45; 0,45 para ``sim''. Maioria: \rs{não} (2 a 1). Média: 0,6, \az{sim}.
+\end{frame}
+
+\begin{frame}{Erros do material anterior}
+\small
+\begin{itemize}
+  \item \textbf{``Soft voting'' com divisão inteira}: \texttt{(DT\_pred + KNN\_pred + SVC\_pred)//3} só dá 1 quando os \textbf{três} votam 1.
+  Isso é \emph{unanimidade}, nem maioria nem média.\\
+  \ve{Correção}: maioria é \texttt{soma >= 2}; \emph{soft voting} é a média de \texttt{predict\_proba}.
+  \item \textbf{Pesos [2, 1, 2] em três votantes}: quando os dois de peso 2 discordam, o de peso 1 desempata;
+  quando concordam, vencem. O resultado é \textbf{idêntico} ao da maioria simples.
+  \item \textbf{\texttt{df.iloc[:-1]}} descartava a última paciente sem motivo.
+  \item \textbf{Zeros na pressão arterial e na insulina} eram tratados como medidas reais (veremos adiante).
+\end{itemize}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Bootstrap}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Como criar votantes diferentes com um só conjunto de dados?}
+\small \textbf{Bootstrap} (Efron, 1979): sortear $n$ exemplos \textbf{com reposição} entre os $n$ originais.
+\figura{0.92\textwidth}{fig_bootstrap.pdf}
+\vspace{-1em}
+\[
+P(\text{exemplo fora da reamostragem}) = \Big(1 - \frac{1}{n}\Big)^n \xrightarrow{\;n \to \infty\;} e^{-1} \approx 0{,}368
+\]
+\small Cada árvore vê cerca de 63\% dos exemplos. Os outros 37\% ficam \emph{out-of-bag} (OOB): uma validação de graça.
+\end{frame}
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Dados reais: diabetes}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Diabetes entre os Pima}
+\begin{itemize}
+  \item 768 mulheres de ascendência Pima, com 21 anos ou mais, Arizona (EUA).
+  \item 8 atributos: gestações, glicose, pressão arterial, dobra cutânea, insulina, IMC, histórico familiar, idade.
+  \item Alvo: diabetes diagnosticado em até 5 anos. \textbf{268} positivas (35\%).
+  \item Linha de base (sempre ``não''): \textbf{0,65} de acurácia.
+  \item Arquivo do curso: \texttt{dados/diabetes\_pima.csv}.
+\end{itemize}
+\vspace{0.5em}
+\footnotesize\color{Suave} J.~W.~Smith et al. Using the ADAP learning algorithm to forecast the onset of diabetes mellitus.
+\emph{Proc. Symp. Computer Applications in Medical Care}, 1988. Dados do National Institute of Diabetes and Digestive and Kidney Diseases (EUA).
+\end{frame}
+
+\begin{frame}{Zeros que não são zeros}
+\figura{0.98\textwidth}{fig_zeros.pdf}
+\vspace{-1em}
+\small
+\begin{itemize}
+  \item Ninguém vivo tem pressão diastólica 0 ou IMC 0. Esses zeros são \textbf{dados faltantes}.
+  \item Metade das pacientes não tem insulina medida. Trocar faltante por zero ensina ao modelo uma fisiologia impossível.
+  \item Correção: marcar como \texttt{NaN} e imputar com a mediana \textbf{do treino}. Imputar com o teste junto é vazamento.
+\end{itemize}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Bagging e floresta aleatória}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Bagging e floresta aleatória}
+\textbf{Bagging} (\emph{bootstrap aggregating}, Breiman, 1996):
+\begin{enumerate}\small
+  \item Para $b = 1, \dots, B$: sorteie uma reamostragem bootstrap e treine uma árvore \textbf{funda} $f_b$.
+  \item Vote pela média das probabilidades: $\hat P(y = 1 \mid \mathbf{x}) = \frac{1}{B}\sum_{b=1}^{B} f_b(\mathbf{x})$.
+\end{enumerate}
+\vspace{0.5em}
+\textbf{Floresta aleatória} (Breiman, 2001): bagging e mais uma fonte de diversidade.
+\begin{itemize}\small
+  \item Em \textbf{cada nó}, a árvore só pode escolher entre $m$ atributos sorteados, tipicamente $m = \sqrt{p}$.
+  \item Um atributo dominante (como a glicose) não fica na raiz de todas as árvores. O $\rho$ cai.
+\end{itemize}
+\vspace{0.5em}
+\small Árvores fundas têm viés baixo e variância alta. A média derruba a variância e mantém o viés baixo.
+\end{frame}
+
+\begin{frame}{Sortear atributos descorrelaciona as árvores}
+\figura{0.98\textwidth}{fig_correlacao_arvores.pdf}
+\vspace{-1em}
+\small
+\begin{itemize}
+  \item Correlação entre as probabilidades previstas por pares de árvores, nas 192 pacientes do teste.
+  \item Com só 8 atributos ($m = 2$), a queda é modesta: de 0,39 para 0,34. Com centenas de atributos, ela é bem maior.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Quantas árvores?}
+\figura{0.85\textwidth}{fig_numero_arvores.pdf}
+\vspace{-1em}
+\small
+\begin{itemize}
+  \item Uma árvore funda: 0,67, quase a linha de base (0,65). Bagging e floresta: 0,71.
+  \item A curva \textbf{estabiliza}: mais árvores não causam sobreajuste, só custam mais tempo.
+  \item Estimativa \emph{out-of-bag} no treino: 0,76 (bagging) e 0,78 (floresta), sem gastar dados de validação. A diferença para o teste cabe no intervalo que veremos adiante.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{A floresta ordena melhor}
+\begin{columns}[c]
+\begin{column}{0.52\textwidth}
+\figura{\textwidth}{fig_roc_floresta.pdf}
+\end{column}
+\begin{column}{0.46\textwidth}
+\small
+\begin{itemize}
+  \item A árvore funda tem folhas puras: escores 0 ou 1, uma curva de um degrau só.
+  \item A média de 300 árvores dá escores finos e AUC de \textbf{0,78}, contra 0,70 da árvore rasa e 0,65 da funda.
+  \item Na acurácia com limiar 0,5, floresta e árvore rasa empatam (0,71). Na \textbf{ordenação} de risco, a floresta é melhor.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{O bootstrap também mede incerteza}
+\small Reamostrar o \textbf{conjunto de teste} (192 pacientes) mostra o quanto as métricas poderiam variar com outros pacientes:
+\figura{0.98\textwidth}{fig_bootstrap_incerteza.pdf}
+\vspace{-1em}
+\begin{itemize}
+  \item \textbf{Acurácia}: floresta e árvore rasa têm 0,71, intervalos de 95\% de 0,65 a 0,77 e de 0,64 a 0,78. Empate.
+  \item \textbf{AUC}: floresta 0,78 (0,72 a 0,84), árvore 0,70 (0,62 a 0,78). A floresta vence em todas as reamostragens.
+  \item A pergunta certa e a métrica certa importam mais que o modelo. E poucos dados não bastam para ter certeza (Aula 1).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Importância dos atributos: cuidado}
+\figura{0.98\textwidth}{fig_importancia.pdf}
+\vspace{-1em}
+\small
+\begin{itemize}
+  \item Acrescentamos uma coluna de \rs{ruído puro}. Pela impureza, ela fica em \textbf{5.º lugar}, à frente da insulina.
+  \item A importância por impureza é medida no treino e favorece atributos contínuos com muitos cortes possíveis.
+  \item A \textbf{permutação} embaralha uma coluna no teste e mede quanto a AUC cai. O ruído vai para zero.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Os limites de uma floresta}
+\small
+\begin{itemize}
+  \item \textbf{Perde-se a árvore que cabe num slide}. 300 árvores não se explicam a um médico.
+  Na Aula 7 veremos o SHAP, que devolve parte dessa explicação.
+  \item \textbf{A diversidade tem limite}: as árvores veem os mesmos dados e continuam correlacionadas.
+  \item \textbf{Os dados limitam tudo}: 768 mulheres Pima do Arizona. O modelo vale para outras populações?
+  Ninguém sabe sem dados delas, e coletá-los custa tempo e dinheiro.
+  \item \textbf{Árvores votam em paralelo e independentes}. Na Aula 7, árvores em \emph{sequência}, cada uma corrigindo a anterior: \emph{boosting}.
+\end{itemize}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Mão no código}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Co-coding}
+\small Notebook: \texttt{aulas/aula04/notebooks/aula04\_aluno.ipynb}\\[0.5em]
+\begin{enumerate}
+  \item \textbf{Condorcet}: a fórmula binomial, conferida por simulação.
+  \item \textbf{Votantes correlacionados}: até onde a multidão ajuda?
+  \item \textbf{Maioria, ponderada e média}: e o erro da divisão inteira.
+  \item \textbf{Bootstrap do zero}: a fração de distintos e o intervalo da acurácia.
+  \item \textbf{Zeros que são faltantes}: imputação só com o treino.
+  \item \textbf{Floresta do zero}: reamostragem, sorteio de atributos, votação e OOB.
+  \item \textbf{Importância por permutação}, com uma coluna de ruído.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Projeto integrador: marco 4}
+\begin{itemize}
+  \item \textbf{Auditoria dos dados}: faltantes disfarçados (zeros, ``-1'', ``999''), duplicatas, unidades, datas impossíveis.
+  \item Uma floresta comparada à árvore do marco 3 e à linha de base, com \textbf{intervalo bootstrap} para cada métrica.
+  \item Importância por \textbf{permutação}: os atributos mais importantes fazem sentido para o especialista do domínio?
+  \item A população dos dados é a mesma em que o modelo vai ser usado?
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Para casa}
+\begin{itemize}
+  \item Repita a análise de Condorcet com votantes de qualidade diferente (0,9; 0,6; 0,6; 0,6; 0,6). A maioria simples ainda é a melhor regra? Que pesos você daria?
+  \item Treine a floresta \textbf{sem} tratar os zeros e compare com a versão tratada. A diferença está dentro do intervalo bootstrap?
+  \item Varie \texttt{max\_features} de 1 a 8 e registre a acurácia OOB e a correlação média entre as árvores.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Referências}
+\small
+\begin{itemize}
+  \item F.~Galton. Vox populi. \emph{Nature}, 75:450--451, 1907.
+  \item B.~Efron. Bootstrap methods: another look at the jackknife. \emph{Annals of Statistics}, 7(1), 1979.
+  \item L.~Breiman. Bagging predictors. \emph{Machine Learning}, 24:123--140, 1996.
+  \item L.~Breiman. Random forests. \emph{Machine Learning}, 45:5--32, 2001.
+  \item C.~Strobl et al. Bias in random forest variable importance measures. \emph{BMC Bioinformatics}, 8:25, 2007.
+  \item T.~Hastie, R.~Tibshirani, J.~Friedman. \emph{The Elements of Statistical Learning}, 2.\textsuperscript{a} ed., cap. 8.7 e 15.
+  \item J.~W.~Smith et al. Using the ADAP learning algorithm to forecast the onset of diabetes mellitus. \emph{SCAMC}, 1988.
+\end{itemize}
+\end{frame}
+
+\end{document}

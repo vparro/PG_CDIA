@@ -1,0 +1,662 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%  Projetos em Ciência de Dados - Aula 07 - Boosting: XGBoost e SHAP
+%  Compilar com XeLaTeX:  xelatex aula07.tex  (duas vezes)
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\documentclass[10pt,aspectratio=43]{beamer}
+\usetheme[background=dark,numbering=counter,progressbar=none,block=fill]{metropolis}
+
+\usepackage{fontspec}
+\setsansfont{TeX Gyre Heros}
+\setmonofont{Latin Modern Mono}
+\usepackage[brazil]{babel}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\usepackage{graphicx}
+
+%%%%%%% Paleta da apresentação
+
+\definecolor{Rosa}{HTML}{FF5CA8}
+\definecolor{Azul}{HTML}{1FA2FF}
+\definecolor{Laranja}{HTML}{FFA31A}
+\definecolor{Verde}{HTML}{6CC04A}
+\definecolor{Faixa}{HTML}{191919}
+\definecolor{Suave}{HTML}{8C8C8C}
+
+\setbeamercolor{background canvas}{bg=black}
+\setbeamercolor{normal text}{fg=white,bg=black}
+\setbeamercolor{frametitle}{bg=Faixa,fg=white}
+\setbeamercolor{title separator}{fg=Rosa}
+\setbeamercolor{alerted text}{fg=Azul}
+\setbeamercolor{example text}{fg=Laranja}
+\setbeamercolor{block title}{bg=Faixa,fg=white}
+\setbeamercolor{block body}{bg=Faixa!60!black,fg=white}
+\setbeamercolor{footnote}{fg=Suave}
+\setbeamerfont{frametitle}{series=\bfseries,size=\normalsize}
+\setbeamerfont{title}{series=\bfseries}
+\setbeamertemplate{enumerate item}{\color{Suave}\insertenumlabel.}
+\setbeamertemplate{itemize item}{\color{Rosa}\textbullet}
+
+\newcommand{\az}[1]{\textcolor{Azul}{#1}}
+\newcommand{\la}[1]{\textcolor{Laranja}{#1}}
+\newcommand{\rs}[1]{\textcolor{Rosa}{#1}}
+\newcommand{\ve}[1]{\textcolor{Verde}{#1}}
+\newcommand{\figura}[2]{\begin{center}\includegraphics[width=#1]{figuras/#2}\end{center}}
+\newcommand{\argmax}{\operatorname*{arg\,max}}
+
+\title{Boosting}
+\subtitle{\az{XGBoost} e a explicação com \rs{SHAP}}
+\author{V.C.Parro}
+\institute{Projetos em Ciência de Dados $\cdot$ Aula 07}
+\date{}
+\addtobeamertemplate{title page}{}{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=south east] at ($(current page.south east)+(-0.7,0.9)$)
+      {\includegraphics[height=0.75cm]{figuras/logo_maua_branco.png}};
+  \end{tikzpicture}}
+
+\begin{document}
+
+\maketitle
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Questão da aula}
+\centering
+\large Uma árvore rasa erra. E se a próxima árvore estudasse \textbf{só os erros} da anterior?\\[0.8em]
+\normalsize E, quando o modelo disser que um vinho é bom: \textbf{por quê}?\\[1.5em]
+\small\color{Suave} Na Aula 4, muitas árvores votavam lado a lado. Hoje elas trabalham em fila.
+\end{frame}
+
+\begin{frame}{Objetivos}
+\begin{enumerate}
+  \item Entender o \textbf{boosting} como descida de gradiente no espaço das funções (Aula 5).
+  \item Deduzir a matemática do \textbf{XGBoost}: gradiente, hessiana, peso da folha e ganho de um corte.
+  \item Escrever o XGBoost \textbf{do zero} e conferir com a biblioteca.
+  \item Comparar modelos com honestidade: \textbf{vazamento} por duplicatas, validação cruzada, parada antecipada.
+  \item Explicar previsões com \textbf{valores de Shapley} (SHAP), e saber o que eles não dizem.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Roteiro dos 200 minutos}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Tempo & Bloco & Conteúdo\\
+\midrule
+0--10    & Abertura    & Árvores em fila\\
+10--55   & Teoria 1    & Boosting, gradiente, hessiana, ganho\\
+55--105  & Co-coding 1 & XGBoost do zero, conferido com a biblioteca\\
+105--115 & Intervalo   & \\
+115--150 & Teoria 2    & Duplicatas, comparação honesta, Shapley e SHAP\\
+150--190 & Co-coding 2 & Parada antecipada, Shapley, importâncias\\
+190--200 & Fechamento  & Marco 7: explicar o modelo\\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Do bagging ao boosting}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Lado a lado ou em fila}
+\begin{center}\footnotesize
+\begin{tabular}{@{}p{0.14\textwidth}p{0.35\textwidth}p{0.38\textwidth}@{}}
+\toprule
+& Floresta (Aula 4) & Boosting (hoje)\\
+\midrule
+Árvores & independentes, em paralelo & em fila, cada uma depende das anteriores\\
+Cada árvore & funda, decora a sua amostra & rasa, aprende um pouco\\
+Combinação & média dos votos & soma: $F_T(x) = F_0 + \eta \sum_t f_t(x)$\\
+Ataca & a \textbf{variância} & o \textbf{viés}\\
+Risco & pouco: mais árvores não pioram & decorar: mais árvores podem piorar\\
+\bottomrule
+\end{tabular}
+\end{center}
+\vspace{0.5em}
+\small
+\begin{itemize}
+  \item Boosting nasce de uma pergunta teórica: vários classificadores \textbf{fracos} viram um \textbf{forte}? (Schapire, 1990; AdaBoost, 1997.)
+  \item Friedman (2001) mostrou que a resposta é uma descida de gradiente.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Cada árvore aprende o resíduo}
+\figura{\textwidth}{fig_boost_1d.pdf}
+\vspace{-0.8em}
+\small
+\begin{itemize}
+  \item Em cima, o modelo até agora. Embaixo, o que falta (\la{resíduo}) e a árvore de 2 níveis que o aprende (\rs{rosa}).
+  \item Cada árvore entra multiplicada por $\eta = 0{,}3$: um passo pequeno. Com 100 árvores, o modelo já começa a \textbf{decorar o ruído}.
+\end{itemize}
+\vspace{-0.3em}
+\footnotesize\color{Suave} Exemplo didático simulado: $y = \sin x + 0{,}3x + \varepsilon$.
+\end{frame}
+
+\begin{frame}{Gradiente no espaço das funções}
+\small Na Aula 5, a descida de gradiente movia os \textbf{parâmetros}:
+\[
+\mathbf{w} \leftarrow \mathbf{w} - \eta\, \nabla_{\mathbf{w}} J
+\]
+No boosting, movemos as \textbf{previsões}. Para cada ponto, o gradiente da perda em relação à previsão é
+\[
+g_i = \frac{\partial\, \ell(y_i, \hat y_i)}{\partial \hat y_i},
+\qquad
+F_t(x) = F_{t-1}(x) - \eta\, \underbrace{f_t(x)}_{\text{árvore que imita } g}
+\]
+\begin{itemize}
+  \item Perda quadrática $\ell = \tfrac12 (y - \hat y)^2$: $-g_i = y_i - \hat y_i$, o \textbf{resíduo}. Cada árvore aprende o resíduo.
+  \item Log-loss (Aula 5): $g_i = p_i - y_i$. A mesma expressão de $\nabla J = \tfrac1n \mathbf{X}^\top(\hat{\mathbf p} - \mathbf y)$, ponto a ponto.
+  \item A árvore é o jeito de \textbf{generalizar} o gradiente para pontos que ela não viu.
+\end{itemize}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{A matemática do XGBoost}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{O objetivo de cada nova árvore}
+\small Na rodada $t$, escolhemos a árvore $f_t$ que minimiza
+\[
+J^{(t)} = \sum_{i=1}^{n} \ell\big(y_i,\ \hat y_i^{(t-1)} + f_t(\mathbf{x}_i)\big) + \Omega(f_t),
+\qquad
+\Omega(f) = \gamma\, T + \tfrac12 \lambda \sum_{j=1}^{T} w_j^2
+\]
+$T$ é o número de folhas e $w_j$ o valor da folha $j$. O regularizador \textbf{pune a árvore}, não os dados.\\[0.6em]
+Taylor de segunda ordem em torno de $\hat y_i^{(t-1)}$:
+\[
+J^{(t)} \approx \sum_{i} \Big[ g_i\, f_t(\mathbf{x}_i) + \tfrac12\, h_i\, f_t(\mathbf{x}_i)^2 \Big] + \Omega(f_t) + \text{constante}
+\]
+\[
+g_i = \frac{\partial \ell}{\partial \hat y_i},\qquad
+h_i = \frac{\partial^2 \ell}{\partial \hat y_i^{\,2}}
+\]
+\begin{itemize}
+  \item Na log-loss, com $p_i = \sigma(\hat y_i)$: \quad $g_i = \az{p_i - y_i}$, \quad $h_i = \rs{p_i(1 - p_i)}$.
+  \item O gradiente diz \textbf{para onde} ir. A hessiana diz \textbf{quão confiante} é o passo: é o método de Newton.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{O melhor valor de cada folha}
+\small Os pontos que caem na folha $j$ recebem o mesmo valor $w_j$. Com $G_j = \sum_{i \in j} g_i$ e $H_j = \sum_{i \in j} h_i$:
+\[
+J^{(t)} = \sum_{j=1}^{T} \Big[ G_j\, w_j + \tfrac12 (H_j + \lambda)\, w_j^2 \Big] + \gamma T
+\]
+\[
+\Longrightarrow\quad
+w_j^\star = -\frac{G_j}{H_j + \lambda},
+\qquad
+J^\star = -\frac12 \sum_{j} \frac{G_j^2}{H_j + \lambda} + \gamma T
+\]
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{À mão}: 4 vinhos numa folha, modelo ainda em $\hat y = 0$ ($p = 0{,}5$), três bons e um ruim.
+\begin{itemize}
+  \item $g = (-0{,}5;\ -0{,}5;\ +0{,}5;\ -0{,}5)$, $G = -1$
+  \item $h = 0{,}25$ cada, $H = 1$
+\end{itemize}
+\end{column}
+\begin{column}{0.46\textwidth}
+\begin{itemize}
+  \item $\lambda = 0$: $w^\star = 1$ (passo de Newton puro)
+  \item $\lambda = 1$: $w^\star = 0{,}5$
+  \item $\lambda$ \textbf{encolhe} folhas com poucos dados ($H$ pequeno).
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{O ganho de um corte}
+\small Dividir uma folha em esquerda (L) e direita (R) melhora o objetivo em
+\[
+\text{Ganho} = \frac12 \left[ \frac{G_L^2}{H_L + \lambda} + \frac{G_R^2}{H_R + \lambda} - \frac{(G_L + G_R)^2}{H_L + H_R + \lambda} \right] - \gamma
+\]
+\begin{itemize}
+  \item É o papel do \textbf{ganho de informação} da Aula 3, agora medido com gradientes.
+  \item Para achar o corte: ordene um atributo, acumule $G_L$ e $H_L$, e teste todos os pontos de corte. Repita para cada atributo.
+  \item $\gamma$ é o ganho mínimo para valer a pena cortar: poda embutida.
+  \item \texttt{min\_child\_weight} exige $H_L$ e $H_R$ mínimos: folhas com poucos dados (ou já muito certas, $p(1-p) \approx 0$) não se dividem.
+\end{itemize}
+\vspace{0.3em}
+\footnotesize\color{Suave} T.~Chen, C.~Guestrin. XGBoost: a scalable tree boosting system. \emph{KDD}, 2016.
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{O XGBoost à mão: oito vinhos}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Um exemplo à mão: 8 vinhos, 1 atributo}
+\figura{\textwidth}{fig_xgb8_dados.pdf}
+\small
+\begin{itemize}
+  \item Três vinhos bons e cinco ruins, só o teor alcoólico. Guarde o vinho \la{bom de 10,5\%}, no meio de ruins.
+  \item Regras: árvores de \textbf{um corte}, $\eta = 0{,}5$, $\lambda = 1$, \texttt{min\_child\_weight} $= 0$.
+  \item Ponto de partida: $F = 0$ para todos, isto é, $p = 0{,}5$. Log-loss $= \log 2 = 0{,}693$.
+  \item Cada árvore segue três passos: \az{gradientes}, \la{cortes}, \ve{folhas}.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Árvore 1, passo 1: gradiente e hessiana de cada vinho}
+\figura{\textwidth}{fig_xgb8_gh1.pdf}
+\vspace{-0.6em}
+\small
+\begin{itemize}
+  \item Com $p = 0{,}5$: um vinho ruim tem $g = 0{,}5 - 0 = +0{,}5$ (o modelo \textbf{exagera}: empurre para baixo).
+  \item Um vinho bom tem $g = 0{,}5 - 1 = -0{,}5$ (o modelo \textbf{subestima}: empurre para cima).
+  \item Todos têm $h = 0{,}5 \times 0{,}5 = 0{,}25$: a mesma incerteza. Somas: $G = 1$, $H = 2$.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Árvore 1, passo 2: testar os 7 cortes}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\scriptsize
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+corte & $G_L$ & $H_L$ & $G_R$ & $H_R$ & ganho\\
+\midrule
+9,60 & 0,5 & 0,25 & 0,5 & 1,75 & $-0{,}021$\\
+10,00 & 1,0 & 0,50 & 0,0 & 1,50 & 0,167\\
+10,35 & 1,5 & 0,75 & $-0{,}5$ & 1,25 & 0,532\\
+10,75 & 1,0 & 1,00 & 0,0 & 1,00 & 0,083\\
+11,30 & 1,5 & 1,25 & $-0{,}5$ & 0,75 & 0,405\\
+\la{11,90} & 2,0 & 1,50 & $-1{,}0$ & 0,50 & \la{0,967}\\
+12,50 & 1,5 & 1,75 & $-0{,}5$ & 0,25 & 0,342\\
+\bottomrule
+\end{tabular}
+\end{column}
+\begin{column}{0.46\textwidth}
+\small Para o corte em \la{11,90\%}: à esquerda, 6 vinhos (5 ruins e o de 10,5\%); à direita, os 2 bons.
+\[
+\begin{aligned}
+\text{Ganho} &= \tfrac12 \Big[ \tfrac{2^2}{1{,}5 + 1} + \tfrac{(-1)^2}{0{,}5 + 1} - \tfrac{1^2}{2 + 1} \Big]\\
+&= \tfrac12 \big[ 1{,}600 + 0{,}667 - 0{,}333 \big]\\
+&= \la{0{,}967}
+\end{aligned}
+\]
+O maior ganho vence.
+\end{column}
+\end{columns}
+\vspace{0.6em}
+\small
+\begin{itemize}
+  \item $G_L$ e $H_L$ são somas acumuladas: um \texttt{np.cumsum} testa todos os cortes de uma vez.
+  \item Ganho negativo (9,60) quer dizer que cortar \textbf{piora}: com $\lambda$, uma folha com um vinho só custa caro.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Árvore 1, passo 3: o valor de cada folha}
+\small
+\[
+w_L^\star = -\frac{G_L}{H_L + \lambda} = -\frac{2}{1{,}5 + 1} = \az{-0{,}80},
+\qquad
+w_R^\star = -\frac{-1}{0{,}5 + 1} = \rs{+0{,}67}
+\]
+O modelo anda meio passo ($\eta = 0{,}5$) na direção das folhas, $F \leftarrow F + \eta\, w^\star$:
+\[
+F_{\text{esq}} = 0{,}5 \times (-0{,}80) = -0{,}40,
+\qquad
+F_{\text{dir}} = 0{,}5 \times 0{,}67 = +0{,}33
+\]
+\[
+p_{\text{esq}} = \sigma(-0{,}40) = 0{,}40,
+\qquad
+p_{\text{dir}} = \sigma(0{,}33) = 0{,}58
+\]
+\begin{itemize}
+  \item A log-loss cai de 0,693 para \ve{0,570}. Uma árvore, um passo de Newton encolhido por $\lambda$ e por $\eta$.
+  \item Sem $\lambda$, a folha da direita seria $1/0{,}5 = 2$: um vinho a mais ou a menos mudaria tudo.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Árvore 2: os gradientes mudaram}
+\figura{\textwidth}{fig_xgb8_gh2.pdf}
+\vspace{-0.6em}
+\small
+\begin{itemize}
+  \item Os ruins já estão em $p = 0{,}40$: $g = +0{,}40$, um erro menor. Os bons da direita, $g = -0{,}42$.
+  \item O vinho de 10,5\% agora tem o \la{maior erro}: $g = 0{,}40 - 1 = -0{,}60$. A árvore 2 só enxerga os erros.
+  \item O melhor corte ainda é 11,90 (ganho 0,584): folhas $-0{,}58$ e $+0{,}56$. Log-loss: 0,570 $\to$ \ve{0,499}.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Árvore 3: um corte novo}
+\figura{\textwidth}{fig_xgb8_ganhos.pdf}
+\vspace{-0.6em}
+\small
+\begin{itemize}
+  \item O ganho em 11,90 cai a cada rodada: 0,967, 0,584, 0,370. Aquela parte \textbf{já foi aprendida}.
+  \item Na árvore 3, o corte em \la{10,35} passa à frente (0,400): separa os três ruins mais fracos dos demais.
+  \item Folhas $-0{,}60$ e $+0{,}33$. Log-loss: 0,499 $\to$ \ve{0,453}.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{O modelo, árvore a árvore}
+\figura{\textwidth}{fig_xgb8_modelo.pdf}
+\vspace{-0.6em}
+\small
+\begin{itemize}
+  \item Cada árvore acrescenta um \textbf{degrau}. O modelo é a soma dos degraus, passada pela sigmoide.
+  \item Depois de 3 árvores: $p = 0{,}27$ para os três ruins de baixo, $0{,}37$ no meio e $0{,}69$ para os dois bons de cima.
+  \item A biblioteca dá as mesmas margens até a 4.ª casa: $-0{,}9891$, $-0{,}5237$ e $0{,}7788$.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Árvores demais: decorando um vinho}
+\figura{\textwidth}{fig_xgb8_muitas.pdf}
+\vspace{-0.6em}
+\small
+\begin{itemize}
+  \item O vinho bom de 10,5\%: $P(\text{bom}) = 0{,}37$ com 3 árvores, 0,68 com 50 e \la{0,92 com 200}. Os ruins de 11,0\% e 11,6\% caem para 0,04.
+  \item A log-loss de treino vai a quase zero. Mas um padrão sustentado por \textbf{um vinho} é regra ou ruído? O treino não sabe responder.
+  \item Por isso a \textbf{validação} decide quantas árvores usar (parada antecipada, a seguir).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Conferindo com a biblioteca}
+\small
+\begin{itemize}
+  \item \texttt{XGBClassifier(n\_estimators=3, max\_depth=1, learning\_rate=0.5, reg\_lambda=1,}\\
+        \texttt{min\_child\_weight=0, tree\_method='exact', base\_score=0.5)}
+  \item Cortes escolhidos: 11,9, 11,9 e 10,35. Os mesmos.
+  \item O \texttt{Gain} reportado é $1{,}933 = 2 \times 0{,}967$: a biblioteca omite o $\tfrac12$.
+  \item As folhas guardadas já vêm multiplicadas por $\eta$: $-0{,}40 = 0{,}5 \times (-0{,}80)$.
+  \item Detalhes de registro, não de matemática. O algoritmo é o que fizemos à mão.
+\end{itemize}
+\vspace{0.5em}
+\begin{block}{Os três passos de cada árvore}
+\az{1.} $g_i = p_i - y_i$, $h_i = p_i(1 - p_i)$. \quad
+\la{2.} Ganho de cada corte, fique com o maior. \quad
+\ve{3.} $w^\star = -G/(H + \lambda)$, \ $F \leftarrow F + \eta\, w^\star$.
+\end{block}
+\end{frame}
+
+\begin{frame}{Do zero é igual à biblioteca}
+\small Com as três fórmulas ($g$ e $h$, $w^\star$, ganho) escrevemos o XGBoost em cerca de 40 linhas.
+\begin{itemize}
+  \item 30 árvores de 2 níveis, $\eta = 0{,}3$, $\lambda = 1$, \texttt{min\_child\_weight} $= 1$, \texttt{tree\_method='exact'}.
+  \item Margens (log-chance) previstas no teste: diferença máxima de \ve{$10^{-6}$} para o \texttt{xgboost}.
+\end{itemize}
+\vspace{0.4em}
+\begin{center}\scriptsize
+\begin{tabular}{@{}lll@{}}
+\toprule
+Hiperparâmetro & O que faz & Na fórmula\\
+\midrule
+\texttt{learning\_rate} & tamanho do passo & $\eta$\\
+\texttt{n\_estimators} & número de árvores & $T$ rodadas\\
+\texttt{max\_depth} & profundidade de cada árvore & interações entre atributos\\
+\texttt{reg\_lambda} & encolhe as folhas & $\lambda$\\
+\texttt{gamma} & ganho mínimo para cortar & $\gamma$\\
+\texttt{min\_child\_weight} & $H$ mínimo numa folha & $H_L, H_R$\\
+\texttt{subsample}, \texttt{colsample\_bytree} & sorteio de linhas e colunas & a ideia da floresta\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+\begin{frame}{Parada antecipada}
+\figura{\textwidth}{fig_aprendizado.pdf}
+\vspace{-0.8em}
+\small
+\begin{itemize}
+  \item O erro de treino cai sempre. O de \textbf{validação} cai, chega a um mínimo e sobe: é o modelo decorando.
+  \item $\eta = 0{,}3$: melhor com 7 árvores (log-loss 0,279), e 0,438 com 600. $\eta = 0{,}03$: melhor com 105 árvores (0,268), e só 0,321 com 600.
+  \item Passos pequenos pedem mais árvores, mas perdoam mais. Paramos quando a validação não melhora há $k$ rodadas.
+\end{itemize}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Uma comparação honesta}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Os dados: vinho tinto, de novo}
+\begin{itemize}
+  \item 1599 vinhos portugueses, 11 medidas físico-químicas, nota de especialistas. ``Bom'' = nota $\geq 7$.
+  \item O mesmo arquivo da Aula 5: \texttt{dados/vinho\_tinto.csv}.
+  \item Antes de modelar, uma pergunta simples: \textbf{há linhas repetidas}?
+  \item \la{240 vinhos (15\%) são cópias exatas} de outro vinho do arquivo.
+  \item Numa divisão aleatória 75/25, \la{23\% dos vinhos de teste} têm um gêmeo idêntico no treino.
+\end{itemize}
+\vspace{0.5em}
+\footnotesize\color{Suave} P.~Cortez et al. Modeling wine preferences by data mining from physicochemical properties.
+\emph{Decision Support Systems}, 47(4), 2009. UCI, CC BY 4.0, doi:10.24432/C56S3T.
+\end{frame}
+
+\begin{frame}{O vazamento escondido}
+\figura{\textwidth}{fig_duplicatas.pdf}
+\vspace{-0.8em}
+\small
+\begin{itemize}
+  \item Com as duplicatas, a floresta parece a melhor (0,918). Sem elas, cai para 0,876: ela \textbf{reconhecia} os gêmeos, não os vinhos bons.
+  \item A logística quase não muda: um modelo simples não consegue decorar.
+  \item Sem duplicatas, os quatro modelos ficam dentro de um desvio-padrão. A diferença entre \textbf{limpar os dados} e não limpar é maior que a diferença entre os modelos.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{O que fica da comparação}
+\small
+\begin{center}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+AUC, validação cruzada 5 x 5 & com duplicatas & sem duplicatas\\
+\midrule
+Regressão logística & 0,874 & 0,875 $\pm$ 0,024\\
+Floresta, 300 árvores & \rs{0,918} & 0,876 $\pm$ 0,022\\
+XGBoost padrão & 0,911 & 0,868 $\pm$ 0,026\\
+XGBoost devagar ($\eta = 0{,}03$) & 0,914 & \ve{0,883} $\pm$ 0,021\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item O XGBoost devagar fica à frente, mas por menos de um desvio. Com 1359 vinhos e 184 bons, os dados não separam os modelos.
+  \item O XGBoost costuma vencer em tabelas grandes. Aqui, a lição é outra: \textbf{primeiro os dados, depois o modelo}.
+  \item Dali em diante usamos o XGBoost devagar, sem duplicatas, treinado em 75\% dos vinhos.
+\end{itemize}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Por que este vinho? SHAP}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Uma divisão justa: valores de Shapley}
+\small Três sócios montam um negócio e o lucro depende de quem entra. Como dividir? Shapley (1953) responde: cada um recebe a \textbf{média da sua contribuição marginal}, sobre todas as ordens de chegada.
+\[
+\phi_j = \sum_{S \subseteq N \setminus \{j\}} \frac{|S|!\,(|N| - |S| - 1)!}{|N|!}\,\Big[ v(S \cup \{j\}) - v(S) \Big]
+\]
+É a única divisão com quatro propriedades:
+\begin{itemize}
+  \item \textbf{Eficiência}: as partes somam o total, $\sum_j \phi_j = v(N) - v(\varnothing)$.
+  \item \textbf{Simetria}: quem contribui igual recebe igual.
+  \item \textbf{Nulo}: quem não muda nada recebe zero.
+  \item \textbf{Aditividade}: para dois jogos somados, as partes se somam.
+\end{itemize}
+\vspace{0.3em}
+\footnotesize\color{Suave} L.~S.~Shapley. A value for n-person games. \emph{Contributions to the Theory of Games II}, 1953.
+\end{frame}
+
+\begin{frame}{Do jogo ao modelo}
+\small Os \textbf{jogadores} são os atributos. O \textbf{lucro} de uma coalizão $S$ é a previsão quando só os atributos de $S$ são conhecidos; os outros vêm de vinhos de referência:
+\[
+v(S) = \mathbb{E}_{\text{referência}}\big[\, f(\mathbf{x}_S,\ \mathbf{X}_{\bar S}) \,\big]
+\]
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\scriptsize Um modelo com 3 atributos e um vinho com álcool 12,7, sulfatos 0,77, acidez volátil 0,33 (log-chance):\\[0.3em]
+\begin{tabular}{@{}lr@{}}
+\toprule
+Coalizão $S$ & $v(S)$\\
+\midrule
+nenhum & $-3{,}22$\\
+álcool & $-0{,}74$\\
+sulfatos & $-2{,}87$\\
+acidez & $-2{,}20$\\
+álcool, sulfatos & $0{,}91$\\
+álcool, acidez & $0{,}50$\\
+sulfatos, acidez & $-1{,}52$\\
+todos & $1{,}76$\\
+\bottomrule
+\end{tabular}
+\end{column}
+\begin{column}{0.5\textwidth}
+\footnotesize Para o álcool, pesos $\tfrac13, \tfrac16, \tfrac16, \tfrac13$:
+\[
+\begin{aligned}
+\phi_{\text{álc}} = &\ \tfrac13(2{,}48) + \tfrac16(3{,}79)\\
+&+ \tfrac16(2{,}70) + \tfrac13(3{,}28) = \az{3{,}00}
+\end{aligned}
+\]
+Do mesmo jeito: $\phi_{\text{sulf}} = 0{,}92$, $\phi_{\text{acidez}} = 1{,}06$.\\[0.4em]
+Eficiência: $-3{,}22 + 3{,}00 + 0{,}92 + 1{,}06 = 1{,}76$. \ve{Confere.}\\[0.4em]
+O \texttt{shap} com a mesma referência dá os mesmos três números.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{SHAP: Shapley rápido para árvores}
+\begin{itemize}
+  \item Com 11 atributos há $2^{11} = 2048$ coalizões por vinho. Com 100 atributos, impossível.
+  \item Lundberg e Lee (2017) chamaram de \textbf{SHAP} o uso de Shapley para explicar previsões; o \textbf{TreeSHAP} calcula os valores exatos de um conjunto de árvores em tempo polinomial.
+  \item A propriedade que importa no dia a dia é a eficiência:
+\end{itemize}
+\[
+\underbrace{f(\mathbf{x})}_{\text{previsão}} = \underbrace{\phi_0}_{\text{média}} + \sum_{j=1}^{d} \phi_j(\mathbf{x})
+\]
+\begin{itemize}
+  \item No nosso modelo final, a soma confere com a margem do XGBoost até $10^{-5}$, para todos os vinhos de teste.
+\end{itemize}
+\vspace{0.3em}
+\footnotesize\color{Suave} S.~Lundberg, S.-I.~Lee. A unified approach to interpreting model predictions. \emph{NeurIPS}, 2017.
+S.~Lundberg et al. From local explanations to global understanding with explainable AI for trees. \emph{Nature Machine Intelligence}, 2(1), 2020.
+\end{frame}
+
+\begin{frame}{Por que este vinho é bom?}
+\figura{0.92\textwidth}{fig_shap_cascata.pdf}
+\vspace{-0.8em}
+\small
+\begin{itemize}
+  \item Um vinho de teste com nota 7. O modelo parte da média ($P = 14\%$) e chega a $P = 90\%$.
+  \item O álcool alto empurra $+1{,}90$ em log-chance; sulfatos, $+1{,}35$. A acidez fixa puxa um pouco para baixo.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Todos os vinhos de uma vez}
+\figura{0.88\textwidth}{fig_shap_enxame.pdf}
+\vspace{-0.8em}
+\small
+\begin{itemize}
+  \item Cada ponto é um vinho. Posição: quanto o atributo empurrou. Cor: valor do atributo.
+  \item Álcool alto e sulfatos altos empurram para ``bom''; acidez volátil alta (vinagre) empurra para ``ruim''.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Como o modelo usa o álcool}
+\figura{0.84\textwidth}{fig_shap_alcool.pdf}
+\vspace{-0.8em}
+\small
+\begin{itemize}
+  \item Abaixo de 10\% de álcool, o efeito é negativo e plano. Entre 10\% e 12\%, sobe quase em linha reta. Acima disso, satura.
+  \item Uma regressão logística forçaria uma reta. O boosting \textbf{descobre a forma}, e o SHAP a mostra.
+  \item A dispersão vertical para o mesmo álcool vem das \textbf{interações}, por exemplo com os sulfatos.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Três importâncias, três rankings}
+\figura{\textwidth}{fig_importancias.pdf}
+\vspace{-0.8em}
+\small
+\begin{itemize}
+  \item As três concordam no topo: álcool e sulfatos.
+  \item A \textbf{densidade} é a 4ª pelo ganho médio e a última pelo SHAP: o ganho mede onde a árvore cortou, não quanto o corte mudou as previsões.
+  \item A permutação (Aula 4) mede o que se perde no \textbf{teste}. O SHAP mede quanto o atributo \textbf{move} a previsão. Perguntas diferentes.
+\end{itemize}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Erros e limites}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Erros do material anterior}
+\small
+\begin{itemize}
+  \item $J(\theta) = \sum (y_i - \hat y_i)^2 + \sum_k f_k(x_i)$: o regularizador somava as \textbf{previsões}. O correto é $\Omega(f) = \gamma T + \tfrac12 \lambda \sum_j w_j^2$, que pune a árvore.
+  \item $g_t$ e $h_t$ não tinham índice de ponto, e a hessiana estava sem o quadrado: o correto é $h_i = \partial^2 \ell / \partial \hat y_i^{\,2}$, um valor por vinho.
+  \item \texttt{StandardScaler().fit\_transform(X)} antes da divisão: vazamento (Aula 5), e árvores não precisam de padronização.
+  \item \texttt{KFold(n\_splits=10, random\_state=seed)} sem \texttt{shuffle=True}: erro nas versões atuais do scikit-learn.
+  \item Comparação por \textbf{acurácia} com 13,6\% de vinhos bons: ``todos ruins'' já acerta 86\%.
+  \item \la{As 240 duplicatas} não eram tratadas: a floresta parecia muito melhor do que é.
+  \item \texttt{feature\_importances\_} da floresta (impureza) e do XGBoost (ganho) comparadas como se fossem a mesma medida.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Os limites do boosting e do SHAP}
+\small
+\begin{center}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.46\textwidth}>{\raggedright\arraybackslash}p{0.44\textwidth}@{}}
+\toprule
+Limite & O que fazer\\
+\midrule
+Boosting decora com árvores demais & parada antecipada, $\eta$ pequeno, validação\\
+Muitos hiperparâmetros & poucos de cada vez, sempre com validação cruzada\\
+SHAP explica o \textbf{modelo}, não o mundo & causa pede experimento ou desenho causal\\
+Atributos correlacionados dividem o crédito & agrupar atributos, olhar as correlações\\
+O resultado depende da referência & dizer qual referência foi usada\\
+Explicação convincente de um modelo ruim & primeiro valide, depois explique\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Mão no código}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Co-coding}
+\small Notebook: \texttt{aulas/aula07/notebooks/aula07\_aluno.ipynb}\\[0.5em]
+\begin{enumerate}
+  \item \textbf{Gradiente e hessiana} da log-loss, conferidos por diferenças finitas.
+  \item \textbf{Peso ótimo da folha} e o efeito de $\lambda$.
+  \item \textbf{Ganho de um corte}: o melhor corte de um atributo.
+  \item \textbf{XGBoost do zero}, conferido com a biblioteca.
+  \item \textbf{Duplicatas e parada antecipada}: quantas árvores?
+  \item \textbf{Shapley à mão} com 8 coalizões, conferido com o \texttt{shap}.
+  \item \textbf{Três importâncias}: ganho, SHAP e permutação.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Projeto integrador: marco 7}
+\begin{itemize}
+  \item Procurem \textbf{linhas duplicadas} e quase duplicadas nos dados do grupo. Elas cruzam a divisão treino/teste?
+  \item Treinem um XGBoost com parada antecipada e comparem com o melhor modelo até agora, com validação cruzada e intervalo.
+  \item Expliquem \textbf{três previsões} com SHAP: uma certa, uma errada e uma na dúvida. A explicação faz sentido para alguém do domínio?
+  \item Preparem o slide ``o que o modelo aprendeu'' para a defesa da Aula 8.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Para casa}
+\begin{enumerate}
+  \item Repita a comparação com o \textbf{vinho branco} (4898 vinhos). O XGBoost se separa da floresta quando há mais dados?
+  \item Troque a referência do SHAP (todos os vinhos, só os bons, só os ruins). O que muda na cascata do mesmo vinho?
+  \item Crie uma cópia do álcool com um pouco de ruído e treine de novo. Como o SHAP divide o crédito entre as duas cópias?
+  \item Teste \texttt{monotone\_constraints} para obrigar o efeito do álcool a ser crescente. A AUC muda?
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Referências}
+\footnotesize
+\begin{itemize}
+  \item J.~Friedman. Greedy function approximation: a gradient boosting machine. \emph{Annals of Statistics}, 29(5), 2001.
+  \item T.~Chen, C.~Guestrin. XGBoost: a scalable tree boosting system. \emph{KDD}, 2016.
+  \item L.~S.~Shapley. A value for n-person games. \emph{Contributions to the Theory of Games II}, 1953.
+  \item S.~Lundberg, S.-I.~Lee. A unified approach to interpreting model predictions. \emph{NeurIPS}, 2017.
+  \item S.~Lundberg et al. From local explanations to global understanding with explainable AI for trees. \emph{Nature Machine Intelligence}, 2020.
+  \item C.~Molnar. \emph{Interpretable Machine Learning}, 2.ª ed., 2022. \url{https://christophm.github.io/interpretable-ml-book/}
+  \item P.~Cortez et al. Modeling wine preferences by data mining. \emph{Decision Support Systems}, 47(4), 2009.
+  \item \url{https://xgboost.readthedocs.io/en/stable/tutorials/model.html}
+\end{itemize}
+\end{frame}
+
+\end{document}

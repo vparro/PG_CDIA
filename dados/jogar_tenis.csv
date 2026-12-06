@@ -1,0 +1,15 @@
+Dia,Tempo,Temperatura,Umidade,Vento,Jogar
+D1,Ensolarado,Quente,Alta,Fraco,Não
+D2,Ensolarado,Quente,Alta,Forte,Não
+D3,Nublado,Quente,Alta,Fraco,Sim
+D4,Chuvoso,Amena,Alta,Fraco,Sim
+D5,Chuvoso,Fria,Normal,Fraco,Sim
+D6,Chuvoso,Fria,Normal,Forte,Não
+D7,Nublado,Fria,Normal,Forte,Sim
+D8,Ensolarado,Amena,Alta,Fraco,Não
+D9,Ensolarado,Fria,Normal,Fraco,Sim
+D10,Chuvoso,Amena,Normal,Fraco,Sim
+D11,Ensolarado,Amena,Normal,Forte,Sim
+D12,Nublado,Amena,Alta,Forte,Sim
+D13,Nublado,Quente,Normal,Fraco,Sim
+D14,Chuvoso,Amena,Alta,Forte,Não

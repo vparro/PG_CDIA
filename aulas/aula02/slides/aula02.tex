@@ -1,0 +1,461 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%  Projetos em Ciência de Dados - Aula 02 - Naive Bayes, matriz de confusão e desbalanceamento
+%  Compilar com XeLaTeX:  xelatex aula02.tex  (duas vezes)
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\documentclass[10pt,aspectratio=43]{beamer}
+\usetheme[background=dark,numbering=counter,progressbar=none,block=fill]{metropolis}
+
+\usepackage{fontspec}
+\setsansfont{TeX Gyre Heros}
+\setmonofont{Latin Modern Mono}
+\usepackage[brazil]{babel}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\usepackage{graphicx}
+
+%%%%%%% Paleta da apresentação
+
+\definecolor{Rosa}{HTML}{FF5CA8}
+\definecolor{Azul}{HTML}{1FA2FF}
+\definecolor{Laranja}{HTML}{FFA31A}
+\definecolor{Verde}{HTML}{6CC04A}
+\definecolor{Faixa}{HTML}{191919}
+\definecolor{Suave}{HTML}{8C8C8C}
+
+\setbeamercolor{background canvas}{bg=black}
+\setbeamercolor{normal text}{fg=white,bg=black}
+\setbeamercolor{frametitle}{bg=Faixa,fg=white}
+\setbeamercolor{title separator}{fg=Rosa}
+\setbeamercolor{alerted text}{fg=Azul}
+\setbeamercolor{example text}{fg=Laranja}
+\setbeamercolor{block title}{bg=Faixa,fg=white}
+\setbeamercolor{block body}{bg=Faixa!60!black,fg=white}
+\setbeamercolor{footnote}{fg=Suave}
+\setbeamerfont{frametitle}{series=\bfseries,size=\normalsize}
+\setbeamerfont{title}{series=\bfseries}
+\setbeamertemplate{enumerate item}{\color{Suave}\insertenumlabel.}
+\setbeamertemplate{itemize item}{\color{Rosa}\textbullet}
+
+\newcommand{\az}[1]{\textcolor{Azul}{#1}}
+\newcommand{\la}[1]{\textcolor{Laranja}{#1}}
+\newcommand{\rs}[1]{\textcolor{Rosa}{#1}}
+\newcommand{\ve}[1]{\textcolor{Verde}{#1}}
+\newcommand{\figura}[2]{\begin{center}\includegraphics[width=#1]{figuras/#2}\end{center}}
+\newcommand{\argmax}{\operatorname*{arg\,max}}
+
+\title{Naive Bayes}
+\subtitle{\az{Classificando} \la{sentimentos} com o teorema de Bayes}
+\author{V.C.Parro}
+\institute{Projetos em Ciência de Dados $\cdot$ Aula 02}
+\date{}
+\addtobeamertemplate{title page}{}{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=south east] at ($(current page.south east)+(-0.7,0.9)$)
+      {\includegraphics[height=0.75cm]{figuras/logo_maua_branco.png}};
+  \end{tikzpicture}}
+
+\begin{document}
+
+\maketitle
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Questão da aula}
+\centering
+\large\itshape ``predictable with no fun''\\[1em]
+\upshape\normalsize Esta frase transmite uma sensação \az{positiva} ou \rs{negativa}?\\[1.5em]
+\small\color{Suave} E como ensinar uma máquina a responder, a partir de exemplos?\\[0.5em]
+\footnotesize Exemplo de D. Jurafsky e J. Martin, \emph{Speech and Language Processing}, cap. 4.
+\end{frame}
+
+\begin{frame}{Objetivos}
+\begin{enumerate}
+  \item Transformar o teorema de Bayes em um \textbf{classificador}.
+  \item Entender a hipótese \textbf{ingênua} e por que ela funciona mesmo sendo falsa.
+  \item Implementar o Naive Bayes \textbf{do zero}: contagens, logaritmos e suavização de Laplace.
+  \item Avaliar com \textbf{matriz de confusão}, precisão, revocação e F1.
+  \item Desconfiar da \textbf{acurácia}: linha de base e dados desbalanceados.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Roteiro dos 200 minutos}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Tempo & Bloco & Conteúdo\\
+\midrule
+0--10    & Abertura    & A frase de Jurafsky e os grupos do projeto\\
+10--55   & Teoria 1    & Bayes como classificador, hipótese ingênua, Laplace\\
+55--105  & Co-coding 1 & Naive Bayes do zero em avaliações de produtos\\
+105--115 & Intervalo   & \\
+115--160 & Teoria 2    & Matriz de confusão, métricas e linha de base\\
+160--190 & Co-coding 2 & Caça ao erro: 97\% de acurácia que não valem nada\\
+190--200 & Fechamento  & Marco 2: requisitos, custo do erro e linha de base\\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Bayes vira classificador}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Da crença à classe}
+\small Na Aula 1, a hipótese era um número $\theta$. Agora, a hipótese é uma \textbf{classe} $c$:
+\[
+P(\text{Classe} \mid \text{Atributos}) = \frac{P(\text{Atributos} \mid \text{Classe})\,P(\text{Classe})}{P(\text{Atributos})}
+\]
+\[
+P(\text{Causa} \mid \text{Efeito}) = \frac{P(\text{Efeito} \mid \text{Causa})\,P(\text{Causa})}{P(\text{Efeito})}
+\]
+\[
+P(\text{Patologia} \mid \text{Sintoma}) = \frac{P(\text{Sintoma} \mid \text{Patologia})\,P(\text{Patologia})}{P(\text{Sintoma})}
+\]
+\vspace{0.3em}
+\centering Aprendemos a direção fácil (\az{causa $\to$ efeito}) e invertemos com Bayes.
+\end{frame}
+
+\begin{frame}{Formalizando o classificador}
+\small Dado um documento $d$ e um conjunto de classes $\mathcal{C}$, escolhemos a classe mais provável:
+\[
+\hat c = \argmax_{c \in \mathcal{C}} P(c \mid d)
+= \argmax_{c \in \mathcal{C}} \frac{\az{P(d \mid c)}\;\rs{P(c)}}{\ve{P(d)}}
+= \argmax_{c \in \mathcal{C}} \az{P(d \mid c)}\;\rs{P(c)}
+\]
+\vspace{0.3em}
+\begin{itemize}
+  \item \rs{$P(c)$}: priori, a proporção de cada classe.
+  \item \az{$P(d \mid c)$}: verossimilhança, quão típico é o documento em cada classe.
+  \item \ve{$P(d)$}: evidência, igual para todas as classes; não muda o $\argmax$.
+\end{itemize}
+\vspace{0.3em}
+\begin{block}{O problema}
+Quase nenhum documento se repete: não há como estimar $P(d \mid c)$ contando documentos inteiros.
+\end{block}
+\end{frame}
+
+\begin{frame}{A hipótese ingênua}
+\small O documento vira um \textbf{saco de palavras} $d \to (w_1, w_2, \dots, w_n)$, e supomos que as palavras
+são \textbf{independentes dada a classe}:
+\[
+P(d \mid c) = P(w_1, \dots, w_n \mid c) \approx \prod_{i=1}^{n} P(w_i \mid c)
+\]
+\[
+\boxed{\;\hat c = \argmax_{c \in \mathcal{C}} \; P(c) \prod_{i=1}^{n} P(w_i \mid c)\;}
+\]
+\vspace{0.3em}
+\begin{columns}[T]
+\column{0.5\textwidth}
+\footnotesize\az{\textbf{Por que funciona}}\\
+Para decidir a classe basta acertar \emph{qual} posteriori é maior, não o seu valor exato.
+\column{0.5\textwidth}
+\footnotesize\rs{\textbf{Onde falha}}\\
+``não é bom'' e ``é bom, não'' viram o mesmo saco. A ordem e as negações se perdem.
+\end{columns}
+\end{frame}
+
+\begin{frame}{Por que trabalhar com logaritmos}
+\small Um texto com 100 palavras, cada uma com $P(w \mid c) \approx 10^{-4}$:
+\[
+\prod_{i=1}^{100} P(w_i \mid c) \approx 10^{-400}
+\quad\longrightarrow\quad 0 \text{ no computador (\textit{underflow})}
+\]
+O logaritmo é crescente, então não muda o $\argmax$, e transforma o produto em soma:
+\[
+\boxed{\;\hat c = \argmax_{c \in \mathcal{C}} \Big[\log P(c) + \sum_{i=1}^{n} \log P(w_i \mid c)\Big]\;}
+\]
+\vspace{0.3em}
+\footnotesize\color{Suave} Correção: a forma $\log P(c) + \log\big(\sum_i \log P(w_i \mid c)\big)$, que aparecia no material
+anterior, não é equivalente. O logaritmo do produto é a \textbf{soma dos logaritmos}.
+\end{frame}
+
+\begin{frame}{Estimando as probabilidades}
+\small Por máxima verossimilhança, contando no treino:
+\[
+\hat P(c) = \frac{N_c}{N_{\text{doc}}}
+\qquad
+\hat P(w \mid c) = \frac{\operatorname{cont}(w, c)}{\sum_{v \in V} \operatorname{cont}(v, c)}
+\]
+\vspace{0.3em}
+\begin{block}{O problema do zero}
+Se ``fun'' nunca aparece nas críticas negativas, $\hat P(\text{fun} \mid -) = 0$ e todo documento com ``fun''
+recebe probabilidade \rs{zero} de ser negativo, sejam quais forem as outras palavras.\\[0.3em]
+É a regra de Cromwell da Aula 1: uma probabilidade zero nunca mais se corrige.
+\end{block}
+\end{frame}
+
+\begin{frame}{Suavização de Laplace}
+\small Somamos 1 a cada contagem. O denominador ganha $|V|$, o tamanho do vocabulário:
+\[
+\boxed{\;\hat P(w \mid c) = \frac{\operatorname{cont}(w, c) + 1}{\sum_{v \in V} \operatorname{cont}(v, c) + |V|}\;}
+\]
+\vspace{0.3em}
+\begin{itemize}
+  \item As probabilidades continuam somando 1: $\sum_{w \in V} \hat P(w \mid c) = 1$.
+  \item É a média da posteriori com priori \textbf{Dirichlet}(1, \dots, 1), a mesma da Aula 1 para o dado de seis faces.
+  \item Palavras fora do vocabulário do treino são ignoradas na predição.
+\end{itemize}
+\vspace{0.3em}
+\footnotesize\color{Suave} Correção: o material anterior trazia $+1$ no denominador. Com $+1$ as probabilidades não somam 1.
+\end{frame}
+
+\begin{frame}{Voltando à frase: o exemplo à mão}
+\small
+\begin{columns}[T]
+\column{0.60\textwidth}
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Classe & Documento de treino\\
+\midrule
+\rs{$-$} & just plain boring\\
+\rs{$-$} & entirely predictable and lacks energy\\
+\rs{$-$} & no surprises and very few laughs\\
+\az{$+$} & very powerful\\
+\az{$+$} & the most fun film of the summer\\
+\bottomrule
+\end{tabular}
+\column{0.36\textwidth}
+\footnotesize
+$|V| = 20$ palavras distintas\\
+14 palavras nos negativos\\
+9 palavras nos positivos\\[0.3em]
+$\hat P(-) = 3/5$, \quad $\hat P(+) = 2/5$\\[0.3em]
+``with'' não está no vocabulário: é ignorada.
+\end{columns}
+\vspace{0.6em}
+\[
+P(-)\,P(\text{predictable},\text{no},\text{fun} \mid -) = \frac{3}{5}\cdot\frac{2 \cdot 2 \cdot 1}{34^3} \approx \rs{6{,}1 \times 10^{-5}}
+\]
+\[
+P(+)\,P(\text{predictable},\text{no},\text{fun} \mid +) = \frac{2}{5}\cdot\frac{1 \cdot 1 \cdot 2}{29^3} \approx \az{3{,}3 \times 10^{-5}}
+\]
+\centering A frase é classificada como \rs{negativa}.
+\end{frame}
+
+\begin{frame}{Gerativo e discriminativo}
+\small
+\begin{columns}[T]
+\column{0.48\textwidth}
+\az{\textbf{Naive Bayes (gerativo)}}\\[0.3em]
+Modela como cada classe \emph{gera} o texto: $P(d \mid c)\,P(c)$.
+\begin{itemize}
+  \item Treino é só contar: instantâneo.
+  \item Funciona com poucos dados.
+  \item Probabilidades mal calibradas (exageradas).
+\end{itemize}
+\column{0.48\textwidth}
+\la{\textbf{Regressão logística (discriminativo)}}\\[0.3em]
+Modela direto a fronteira: $P(c \mid d) = \sigma(\mathbf{w}^\top \mathbf{x} + b)$.
+\begin{itemize}
+  \item Treino por otimização (Aula 5).
+  \item Lida melhor com atributos correlacionados.
+  \item Costuma vencer com muitos dados.
+\end{itemize}
+\end{columns}
+\vspace{0.6em}
+\centering\small No notebook, os dois são comparados no mesmo conjunto de avaliações.
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Dados reais: avaliações de produtos}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{O corpus B2W-Reviews01}
+\small 132\,373 avaliações de clientes da Americanas.com (jan.--mai.\ 2018), com texto, nota de 1 a 5 e
+``recomendaria a um amigo''. Licença CC BY-NC-SA 4.0, B2W Digital.
+\figura{0.70\textwidth}{fig_estrelas.pdf}
+\vspace{-1em}
+\begin{itemize}
+  \item Rótulo: \rs{negativa} para 1 ou 2 estrelas, \az{positiva} para 4 ou 5. As de 3 estrelas ficam de fora.
+  \item Usamos uma amostra de 20\,000 avaliações: 16\,000 para treino e 4\,000 para teste.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{O que o modelo aprendeu}
+\small Razão de verossimilhanças de cada palavra (aparecendo em pelo menos 60 avaliações):
+\figura{0.85\textwidth}{fig_palavras.pdf}
+\vspace{-1em}
+\centering\footnotesize As palavras negativas falam de \textbf{processo} (devolução, cancelamento, dinheiro), não só de sentimento.
+Para o negócio, isso já é uma descoberta.
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Avaliando um classificador}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Matriz de confusão}
+\begin{columns}[c]
+\column{0.45\textwidth}
+\includegraphics[width=\textwidth]{figuras/fig_confusao.pdf}
+\column{0.53\textwidth}
+\small 4\,000 avaliações de teste, nunca vistas no treino.
+\vspace{0.5em}
+\begin{itemize}
+  \item \textbf{VP}: positivas reconhecidas como positivas.
+  \item \textbf{VN}: negativas reconhecidas como negativas.
+  \item \textbf{FP}: negativas que o modelo chamou de positivas.
+  \item \textbf{FN}: positivas que o modelo chamou de negativas.
+\end{itemize}
+\end{columns}
+\vspace{0.5em}
+\centering\small Cada célula tem um \la{custo} diferente para o negócio. A matriz mostra onde o modelo erra.
+\end{frame}
+
+\begin{frame}{Métricas}
+\small
+\[
+\text{Acurácia} = \frac{VP + VN}{\text{total}}
+\qquad
+\text{Precisão} = \frac{VP}{VP + FP}
+\qquad
+\text{Revocação} = \frac{VP}{VP + FN}
+\]
+\[
+F_1 = \frac{2 \cdot \text{Precisão} \cdot \text{Revocação}}{\text{Precisão} + \text{Revocação}}
+\]
+\vspace{0.3em}
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Classe de interesse & Precisão & Revocação & $F_1$\\
+\midrule
+\az{Positiva} & 0,955 & 0,936 & 0,945\\
+\rs{Negativa} & 0,856 & 0,896 & 0,876\\
+\bottomrule
+\end{tabular}
+\end{center}
+\vspace{0.3em}
+\small Acurácia: \textbf{92,4\%}. Precisão responde ``quando o modelo acusa, ele acerta?''; revocação responde
+``dos casos que existem, quantos ele encontra?''.
+\end{frame}
+
+\begin{frame}{A linha de base}
+\small Antes de comemorar, compare com o modelo mais burro possível:
+\[
+\text{sempre prever a classe mais comum} \quad\Rightarrow\quad \text{acurácia} = 70{,}2\%
+\]
+\vspace{0.3em}
+\begin{itemize}
+  \item O Naive Bayes faz 92,4\%: ganha 22 pontos da linha de base.
+  \item Toda métrica precisa de uma referência: \textbf{linha de base}, solução atual da empresa ou regra simples.
+  \item A linha de base sai dos dados \textbf{antes} de qualquer modelo. Ela é o primeiro número do projeto.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Caça ao erro: 97\% de acurácia}
+\small E se só \textbf{3\%} das avaliações fossem negativas, e o objetivo fosse encontrá-las?
+\figura{0.98\textwidth}{fig_desbalanceado.pdf}
+\vspace{-1em}
+\begin{itemize}
+  \item O modelo tem 97,2\% de acurácia, contra 97,0\% do chute ``sempre positivo''.
+  \item Encontra só \rs{16\%} das negativas: inútil para quem quer agir sobre as reclamações.
+  \item Baixar o limiar para 1\% eleva a revocação para 51\%, com precisão de 51\%.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{O mesmo erro em uma aula antiga}
+\small Um notebook antigo do curso classificava tweets com Naive Bayes:
+\[
+\text{acurácia} = 82{,}4\%
+\qquad
+F_1 = 0{,}45
+\qquad
+\text{classe majoritária} \approx 83\%
+\]
+\begin{itemize}
+  \item O texto concluía que o modelo funcionava.
+  \item Ninguém calculou a linha de base: o modelo era \textbf{pior} que o chute.
+  \item Com IA gerando código, esse erro fica mais fácil, não mais difícil: o código roda e o número parece bom.
+\end{itemize}
+\vspace{0.3em}
+\begin{block}{Regra do curso}
+Nenhum número de desempenho sem a linha de base ao lado.
+\end{block}
+\end{frame}
+
+\begin{frame}{Desbalanceamento: o que fazer}
+\begin{itemize}
+  \item \textbf{Escolher a métrica certa}: revocação, precisão e $F_1$ da classe rara, nunca só a acurácia.
+  \item \textbf{Mover o limiar}: decidir ``negativo'' quando $P(- \mid d)$ passa de um valor menor que 0,5.
+  \item \textbf{Mudar a priori}: no Naive Bayes, $\log P(c)$ é só uma constante somada; trocá-la equivale a mover o limiar.
+  \item \textbf{Pesar os erros}: o limiar certo vem do \la{custo} de cada tipo de erro, que o negócio define.
+\end{itemize}
+\vspace{0.5em}
+\footnotesize\color{Suave} A Aula 3 transforma a escolha do limiar na curva ROC; a Aula 5, em custo ponderado.
+\end{frame}
+
+\begin{frame}{Os limites do modelo}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\az{\textbf{O Naive Bayes captura}}
+\begin{itemize}
+  \item quais palavras indicam cada classe;
+  \item a proporção das classes (priori);
+  \item muito, com quase nenhum custo.
+\end{itemize}
+\column{0.48\textwidth}
+\rs{\textbf{O Naive Bayes ignora}}
+\begin{itemize}
+  \item a ordem e as negações;
+  \item ironia e contexto;
+  \item palavras novas, gírias, erros de digitação.
+\end{itemize}
+\end{columns}
+\vspace{0.6em}
+\begin{block}{Mais realismo tem custo}
+Bigramas, regressão logística e modelos de linguagem (Módulo C) melhoram, com mais dados, rotulagem e
+computação. A linha de base de 92\% define quanto vale pagar por isso.
+\end{block}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Mão no código}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Co-coding}
+\small Notebook: \texttt{aulas/aula02/notebooks/aula02\_aluno.ipynb}\\[0.5em]
+\begin{enumerate}
+  \item \textbf{A frase de Jurafsky}: contagens, Laplace e posteriori à mão.
+  \item \textbf{Tokenização}: do texto ao saco de palavras.
+  \item \textbf{Naive Bayes do zero}: treino por contagem e predição em logaritmos.
+  \item \textbf{Conferência}: o mesmo resultado com \texttt{MultinomialNB} do scikit-learn.
+  \item \textbf{Matriz de confusão e métricas} calculadas à mão.
+  \item \textbf{Linha de base} e comparação com a regressão logística.
+  \item \textbf{Caça ao erro}: 3\% de negativas, limiar e revocação.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Projeto integrador: marco 2}
+\begin{itemize}
+  \item \textbf{Documento de requisitos}: decisão, quem decide e métrica de sucesso.
+  \item \textbf{Custo do erro}: o que custa um falso positivo? E um falso negativo?
+  \item \textbf{Linha de base} calculada nos dados do grupo, antes de qualquer modelo.
+  \item As classes do problema são desbalanceadas? Qual métrica vocês vão usar?
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Para casa}
+\begin{itemize}
+  \item Use \textbf{bigramas} (pares de palavras) além das palavras isoladas. ``não gostei'' passa a ser um atributo.
+  O desempenho melhora?
+  \item Troque o rótulo pela coluna \texttt{recommend\_to\_a\_friend}. As avaliações de 3 estrelas podem entrar agora?
+  \item Escreva três avaliações que enganem o seu modelo. O que elas têm em comum?
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Referências}
+\small
+\begin{itemize}
+  \item D.~Jurafsky, J.~H.~Martin. \emph{Speech and Language Processing}, 3.\textsuperscript{a} ed. (rascunho), cap. 4.
+  \texttt{web.stanford.edu/\textasciitilde jurafsky/slp3}
+  \item L.~Real, M.~Oshiro, A.~Mafra. B2W-Reviews01: an open product reviews corpus. \emph{STIL}, 2019.
+  \texttt{github.com/americanas-tech/b2w-reviews01}
+  \item A.~Ng, M.~Jordan. On discriminative vs.\ generative classifiers. \emph{NeurIPS}, 2001.
+  \item H.~He, E.~Garcia. Learning from imbalanced data. \emph{IEEE TKDE}, 21(9), 2009.
+\end{itemize}
+\end{frame}
+
+\end{document}

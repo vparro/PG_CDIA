@@ -1,0 +1,597 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%  Projetos em Ciência de Dados - Aula 06 - Misturas gaussianas: EM, AIC/BIC e redução de dimensionalidade
+%  Compilar com XeLaTeX:  xelatex aula06.tex  (duas vezes)
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\documentclass[10pt,aspectratio=43]{beamer}
+\usetheme[background=dark,numbering=counter,progressbar=none,block=fill]{metropolis}
+
+\usepackage{fontspec}
+\setsansfont{TeX Gyre Heros}
+\setmonofont{Latin Modern Mono}
+\usepackage[brazil]{babel}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\usepackage{graphicx}
+
+%%%%%%% Paleta da apresentação
+
+\definecolor{Rosa}{HTML}{FF5CA8}
+\definecolor{Azul}{HTML}{1FA2FF}
+\definecolor{Laranja}{HTML}{FFA31A}
+\definecolor{Verde}{HTML}{6CC04A}
+\definecolor{Faixa}{HTML}{191919}
+\definecolor{Suave}{HTML}{8C8C8C}
+
+\setbeamercolor{background canvas}{bg=black}
+\setbeamercolor{normal text}{fg=white,bg=black}
+\setbeamercolor{frametitle}{bg=Faixa,fg=white}
+\setbeamercolor{title separator}{fg=Rosa}
+\setbeamercolor{alerted text}{fg=Azul}
+\setbeamercolor{example text}{fg=Laranja}
+\setbeamercolor{block title}{bg=Faixa,fg=white}
+\setbeamercolor{block body}{bg=Faixa!60!black,fg=white}
+\setbeamercolor{footnote}{fg=Suave}
+\setbeamerfont{frametitle}{series=\bfseries,size=\normalsize}
+\setbeamerfont{title}{series=\bfseries}
+\setbeamertemplate{enumerate item}{\color{Suave}\insertenumlabel.}
+\setbeamertemplate{itemize item}{\color{Rosa}\textbullet}
+
+\newcommand{\az}[1]{\textcolor{Azul}{#1}}
+\newcommand{\la}[1]{\textcolor{Laranja}{#1}}
+\newcommand{\rs}[1]{\textcolor{Rosa}{#1}}
+\newcommand{\ve}[1]{\textcolor{Verde}{#1}}
+\newcommand{\figura}[2]{\begin{center}\includegraphics[width=#1]{figuras/#2}\end{center}}
+\newcommand{\argmax}{\operatorname*{arg\,max}}
+
+\title{Misturas gaussianas}
+\subtitle{\az{EM}, \la{AIC/BIC} e redução de \rs{dimensionalidade}}
+\author{V.C.Parro}
+\institute{Projetos em Ciência de Dados $\cdot$ Aula 06}
+\date{}
+\addtobeamertemplate{title page}{}{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=south east] at ($(current page.south east)+(-0.7,0.9)$)
+      {\includegraphics[height=0.75cm]{figuras/logo_maua_branco.png}};
+  \end{tikzpicture}}
+
+\begin{document}
+
+\maketitle
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Questão da aula}
+\centering
+\large Você recebe 1520 gravações de vozes, mas só pode medir a \textbf{altura} de cada uma.\\[0.8em]
+\normalsize Ninguém diz quem falou. Você consegue descobrir \textbf{quantos grupos} de falantes existem?\\
+E a que grupo pertence cada gravação?\\[1.5em]
+\small\color{Suave} Uma pista: na Aula 1, um dado escondia a ação. Aqui, um dado escondido escolhe quem fala.
+\end{frame}
+
+\begin{frame}{Objetivos}
+\begin{enumerate}
+  \item Modelar dados como uma \textbf{mistura} de gaussianas com um grupo escondido.
+  \item Ajustar a mistura com o algoritmo \textbf{EM}, escrito do zero, e ver Bayes no passo E.
+  \item Escolher o número de grupos com \textbf{AIC} e \textbf{BIC}, e entender o que eles não dizem.
+  \item Usar gaussianas como \textbf{classificador gerativo}: da altura da voz aos dígitos escritos à mão.
+  \item Reduzir a \textbf{dimensão} com PCA, e ver por que isso é necessário.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Roteiro dos 200 minutos}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Tempo & Bloco & Conteúdo\\
+\midrule
+0--10    & Abertura    & Quantos grupos de vozes?\\
+10--55   & Teoria 1    & Mistura, verossimilhança, EM, AIC e BIC\\
+55--105  & Co-coding 1 & EM do zero na altura da voz; vogais\\
+105--115 & Intervalo   & \\
+115--150 & Teoria 2    & Classificador gerativo, dimensão, PCA\\
+150--190 & Co-coding 2 & Dígitos: PCA do zero e GMM por classe\\
+190--200 & Fechamento  & Marco 6: grupos escondidos nos dados\\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Uma mistura escondida}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{As vogais de Peterson e Barney}
+\begin{itemize}
+  \item 76 falantes do inglês americano: 33 homens, 28 mulheres e 15 crianças, gravados nos anos 1940.
+  \item Cada um disse 10 palavras do tipo h\_d (\emph{heed, hid, head, had, hud, hod, hawed, hood, who'd, heard}), duas vezes.
+  \item Para cada gravação: a frequência fundamental $f_0$ (a altura da voz) e os formantes $F_1$, $F_2$, $F_3$ (as ressonâncias do trato vocal).
+  \item Arquivo do curso: \texttt{dados/vogais\_peterson\_barney.csv}, o mesmo conjunto do seu notebook antigo.
+\end{itemize}
+\vspace{0.5em}
+\footnotesize\color{Suave} G.~E.~Peterson, H.~L.~Barney. Control methods used in a study of the vowels.
+\emph{J. Acoust. Soc. Am.}, 24(2):175--184, 1952. Distribuído no pacote \texttt{phonTools} (S.~Barreda), licença BSD.
+\end{frame}
+
+\begin{frame}{O que o algoritmo vê e o que está escondido}
+\figura{\textwidth}{fig_f0.pdf}
+\vspace{-1em}
+\small
+\begin{itemize}
+  \item À esquerda, só os números. À direita, o rótulo que o algoritmo \textbf{não} recebe.
+  \item Homens formam um morro claro. Mulheres e crianças se sobrepõem.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{O modelo de mistura}
+\small Uma história de como os dados nasceram, como o dado da Aula 1:
+\begin{enumerate}
+  \item Sorteie o grupo $z \in \{1, \dots, K\}$ com probabilidades $\pi_1, \dots, \pi_K$ (um dado viciado de $K$ faces).
+  \item Dado o grupo, sorteie a voz: $x \mid z = k \sim \mathcal{N}(\mu_k, \sigma_k^2)$.
+\end{enumerate}
+Somando sobre o grupo que não vemos:
+\[
+p(x) = \sum_{k=1}^{K} \pi_k\, \mathcal{N}(x \mid \mu_k, \sigma_k^2),
+\qquad
+\log \mathcal{L} = \sum_{i=1}^{n} \log \sum_{k=1}^{K} \pi_k\, \mathcal{N}(x_i \mid \mu_k, \sigma_k^2)
+\]
+\begin{itemize}
+  \item O \textbf{log de uma soma} não se simplifica: não há fórmula fechada para o máximo.
+  \item Poderíamos usar o gradiente (Aula 5). Mas existe um caminho mais elegante.
+\end{itemize}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{O algoritmo EM}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{EM: dois problemas fáceis no lugar de um difícil}
+\small Se soubéssemos o grupo de cada gravação, bastaria uma média e um desvio por grupo. Se soubéssemos as gaussianas, Bayes diria o grupo.
+\textbf{EM alterna as duas coisas.}\\[0.5em]
+\textbf{Passo E} (expectativa): a responsabilidade de cada grupo por cada ponto é a \textbf{posteriori} da Aula 2:
+\[
+r_{ik} = P(z_i = k \mid x_i) = \frac{\pi_k\, \mathcal{N}(x_i \mid \mu_k, \sigma_k^2)}{\sum_{j} \pi_j\, \mathcal{N}(x_i \mid \mu_j, \sigma_j^2)}
+\]
+\textbf{Passo M} (maximização): médias e variâncias \textbf{ponderadas} pelas responsabilidades:
+\[
+N_k = \sum_i r_{ik},\quad
+\pi_k = \frac{N_k}{n},\quad
+\mu_k = \frac{1}{N_k}\sum_i r_{ik}\, x_i,\quad
+\sigma_k^2 = \frac{1}{N_k}\sum_i r_{ik}\, (x_i - \mu_k)^2
+\]
+\footnotesize\color{Suave} A.~Dempster, N.~Laird, D.~Rubin. Maximum likelihood from incomplete data via the EM algorithm. \emph{JRSS B}, 39(1), 1977.
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{O EM à mão: oito vozes}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Um exemplo à mão: 8 vozes, 2 grupos escondidos}
+\figura{\textwidth}{fig_em8_dados.pdf}
+\small
+\begin{itemize}
+  \item Oito gravações, só a altura $f_0$. Sabemos que há \textbf{dois} grupos (vozes graves e agudas), mas não quem é quem.
+  \item Três vozes graves e quatro agudas parecem óbvias. E a de \la{160~Hz}?
+  \item Vamos rodar o EM com papel e lápis e ver como cada passo \textbf{decide}, e como a decisão muda.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Passo 0: um chute}
+\figura{\textwidth}{fig_em8_passo0.pdf}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\[
+\begin{aligned}
+\mu &= (140;\ 170)~\text{Hz}\\
+\sigma &= (30;\ 30)~\text{Hz}\\
+\pi &= (\tfrac12;\ \tfrac12)
+\end{aligned}
+\]
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{itemize}
+  \item Um chute ruim de propósito: as duas gaussianas quase em cima uma da outra.
+  \item $\log \mathcal{L} = -46{,}2$.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Passo E (iteração 1): Bayes, ponto a ponto}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\small Para a voz de \la{160~Hz}:
+\[
+\begin{aligned}
+\tfrac12\,\mathcal{N}(160 \mid 140, 30^2) &= \az{0{,}00532}\\
+\tfrac12\,\mathcal{N}(160 \mid 170, 30^2) &= \rs{0{,}00629}
+\end{aligned}
+\]
+\[
+r_{\cdot 1} = \frac{\az{0{,}00532}}{\az{0{,}00532} + \rs{0{,}00629}} = 0{,}46
+\]
+\begin{itemize}
+  \item O passo E \textbf{decide com incerteza}: 46\% grave, 54\% aguda.
+  \item Nada é forçado a 0 ou 1. O K-means já teria escolhido.
+\end{itemize}
+\end{column}
+\begin{column}{0.51\textwidth}
+\figura{\textwidth}{fig_em8_E1.pdf}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Passo M (iteração 1): cada voz vota com o seu peso}
+\figura{0.9\textwidth}{fig_em8_M1.pdf}
+\vspace{-0.6em}
+\small
+\[
+N_1 = \sum_i r_{i1} = 3{,}32,\quad
+\pi_1 = \frac{N_1}{8} = 0{,}415,\quad
+\mu_1 = \frac{\sum_i r_{i1}\, x_i}{N_1} = \frac{441{,}6}{3{,}32} = \az{133{,}1}
+\]
+\begin{itemize}
+  \item Do mesmo jeito: $\mu_2 = \rs{200{,}4}$, $\sigma = (36{,}8;\ 42{,}2)$, $\pi_2 = 0{,}585$.
+  \item As gaussianas se afastam (tracejado: antes). $\log \mathcal{L}$: $-46{,}2 \to -42{,}6$.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Iteração 2: E e M de novo}
+\figura{\textwidth}{fig_em8_it2.pdf}
+\small
+\begin{itemize}
+  \item \textbf{E}: com as gaussianas novas, as vozes das pontas ficam mais seguras (0,90 e 0,99). A de 160~Hz fica em \la{50\% a 50\%}.
+  \item \textbf{M}: $\mu = (128{,}2;\ 204{,}4)$, $\sigma = (31{,}1;\ 39{,}1)$. $\log \mathcal{L}$: $-42{,}6 \to -42{,}2$.
+  \item Cada passo usa só o que o anterior entregou. É assim que o algoritmo aprende sem rótulos.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Até convergir}
+\figura{\textwidth}{fig_em8_trajetoria.pdf}
+\small
+\begin{itemize}
+  \item As médias vão para \az{113~Hz} e \rs{207~Hz}. O grupo grave \textbf{encolhe}: $\sigma_1$ cai de 30 para 10~Hz.
+  \item Com o grupo grave estreito, 160~Hz fica longe demais dele: $P(\text{grupo 1} \mid 160) $ cai de 0,46 para 0. A decisão \textbf{mudou} porque o modelo aprendeu.
+  \item $\log \mathcal{L}$ nunca desce. Paramos quando o ganho fica menor que uma tolerância (aqui, 10 iterações).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{A decisão: o modelo final classifica vozes novas}
+\figura{0.92\textwidth}{fig_em8_decisao.pdf}
+\vspace{-0.6em}
+\small
+\begin{itemize}
+  \item Modelo final: $\mu = (113;\ 207)$, $\sigma = (10;\ 31)$, $\pi = (0{,}37;\ 0{,}63)$.
+  \item Voz nova de 130~Hz: 91\% grave. De 145~Hz: 90\% aguda. A fronteira está em \la{138~Hz}, não no meio (160~Hz).
+  \item Variâncias diferentes dão \textbf{duas} fronteiras: abaixo de 65~Hz a gaussiana larga volta a ganhar. Fora dos dados, o modelo extrapola mal.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{O que o exemplo ensina}
+\begin{itemize}
+  \item \textbf{Passo E} = decidir com incerteza. É a posteriori de Bayes da Aula 2, ponto a ponto.
+  \item \textbf{Passo M} = aprender com as decisões, cada ponto pesando conforme a sua responsabilidade.
+  \item As decisões \textbf{mudam} ao longo das iterações: a voz de 160~Hz começou na dúvida e terminou aguda.
+  \item O chute inicial importa: outro chute pode parar em outro máximo. Por isso o \texttt{n\_init}.
+  \item No notebook, o mesmo exemplo roda com as suas funções \texttt{PassoE} e \texttt{PassoM}, tabela por tabela.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Agora com as 1520 vozes e 3 grupos}
+\figura{\textwidth}{fig_em_passos.pdf}
+\vspace{-1em}
+\small
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\begin{itemize}
+  \item Cada iteração \textbf{nunca diminui} $\log \mathcal{L}$.
+  \item Mas pode parar num máximo local: rodamos com vários pontos de partida (Aula 5).
+\end{itemize}
+\end{column}
+\begin{column}{0.45\textwidth}
+\scriptsize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+& EM ($K = 3$) & real\\
+\midrule
+homens & 129 Hz, 42\% & 131 Hz, 43\%\\
+mulheres & 216 Hz, 33\% & 223 Hz, 37\%\\
+crianças & 260 Hz, 26\% & 264 Hz, 20\%\\
+\bottomrule
+\end{tabular}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{O K-means é um caso particular}
+\small Vocês já conhecem o K-means. Ele é o EM com três simplificações:
+\begin{itemize}
+  \item Todas as gaussianas têm a \textbf{mesma} variância, igual em todas as direções (círculos).
+  \item Os pesos $\pi_k$ são iguais.
+  \item A responsabilidade é \textbf{dura}: cada ponto pertence 100\% ao centro mais próximo ($\sigma \to 0$).
+\end{itemize}
+\vspace{0.5em}
+\begin{center}\footnotesize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+& K-means & Mistura gaussiana\\
+\midrule
+Atribuição & dura: 0 ou 1 & suave: $r_{ik} \in [0, 1]$\\
+Forma dos grupos & círculos iguais & elipses livres\\
+Tamanho dos grupos & implícito & $\pi_k$ estimado\\
+Escolher $K$ & cotovelo, silhueta & AIC, BIC\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+\begin{frame}{Círculos contra elipses}
+\figura{\textwidth}{fig_km_gmm_simulado.pdf}
+\vspace{-0.6em}
+\small
+\begin{itemize}
+  \item Três grupos alongados e paralelos. O K-means corta o plano pelo centro mais próximo e desenha \textbf{círculos}: acerta \rs{52\%}.
+  \item O GMM estima a covariância de cada grupo e desenha \textbf{elipses} que seguem a forma: acerta \ve{91\%}. Os \texttt{x} são os erros.
+  \item Os nomes dos grupos são arbitrários: antes de contar acertos, casamos cada grupo com uma classe (algoritmo húngaro).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Nas vogais reais: \emph{heed, head, hod, who'd}}
+\figura{\textwidth}{fig_km_gmm_vogais.pdf}
+\vspace{-0.6em}
+\small
+\begin{itemize}
+  \item Todos os 76 falantes, log dos formantes, sem rótulos. K-means: 97\%. GMM: 98\%.
+  \item Em escala log, estas vogais são quase redondas: os círculos já servem. As elipses ganham onde o grupo é alongado (\emph{hod}, \emph{who'd}).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Placar: quem acerta mais?}
+\small
+\begin{center}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Caso (agrupamento sem rótulos) & K-means & GMM\\
+\midrule
+Simulado: 3 grupos alongados & 52\% & \ve{91\%}\\
+\emph{heed, hod, who'd} & 98\% & \ve{99,6\%}\\
+\emph{heed, head, hod, who'd} & 97\% & \ve{98\%}\\
+\emph{heed, hod, who'd, heard} & 95\% & 96\%\\
+\emph{heed, hid, head, had} & \ve{72\%} & 62\%\\
+Homem, mulher, criança ($f_0$, $F_3$) & \ve{83\%} & 74\%\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item O GMM ganha quando os grupos são \textbf{alongados e separados}.
+  \item Quando os grupos se \textbf{sobrepõem}, o GMM pode perder: com mais parâmetros, uma elipse larga engole a vizinha (como no EM com 3000 iterações).
+  \item Nenhum dos dois é mais assertivo por natureza. Com rótulos, meça; sem rótulos, use BIC e conhecimento do domínio.
+\end{itemize}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Quantos grupos?}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{AIC e BIC: verossimilhança com multa}
+\small Mais componentes sempre aumentam $\log \mathcal{L}$. Para não premiar o sobreajuste, cobramos pelos $p$ parâmetros:
+\[
+\text{AIC} = 2p - 2 \log \hat{\mathcal{L}},
+\qquad
+\text{BIC} = p \log n - 2 \log \hat{\mathcal{L}}
+\]
+\begin{itemize}
+  \item Em 1D, cada componente tem $\mu_k$ e $\sigma_k$, e os pesos somam 1: $p = 3K - 1$.
+  \item Com $n = 1520$, $\log n = 7{,}3$: o BIC multa cada parâmetro 3,7 vezes mais que o AIC.
+  \item O BIC aproxima $-2 \log p(\text{dados} \mid K)$, a \textbf{evidência} do teorema de Bayes (Aula 2).
+  O AIC estima o erro de previsão em dados novos.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{O que os critérios dizem, e o que não dizem}
+\figura{0.98\textwidth}{fig_aic_bic.pdf}
+\vspace{-1em}
+\small
+\begin{itemize}
+  \item O BIC escolhe \textbf{2}, o AIC escolhe \textbf{4}. A resposta ``verdadeira'' é 3.
+  \item Nenhum está errado: com só $f_0$, mulheres e crianças são quase um grupo. Os critérios medem o que os dados \textbf{conseguem sustentar}, não a verdade.
+  \item Para separar crianças, é preciso \textbf{outra medida}: mais dados, outra variável, outro custo.
+\end{itemize}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Gaussianas como classificador}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Com rótulos: uma gaussiana por classe e Bayes}
+\figura{0.98\textwidth}{fig_classificador_1d.pdf}
+\vspace{-1em}
+\small
+\[
+\hat c = \argmax_c\; \log P(c) + \log \mathcal{N}(x \mid \mu_c, \sigma_c^2)
+\]
+\begin{itemize}
+  \item O mesmo esquema do Naive Bayes (Aula 2), agora com verossimilhanças gaussianas.
+  \item Teste com falantes que o modelo nunca ouviu: \textbf{0,87}. Das 60 gravações de crianças, \rs{39} viram ``mulher''.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{As vogais no plano $F_1 \times F_2$}
+\begin{columns}[c]
+\begin{column}{0.6\textwidth}
+\figura{\textwidth}{fig_vogais.pdf}
+\end{column}
+\begin{column}{0.38\textwidth}
+\footnotesize
+\begin{itemize}
+  \item Eixos invertidos, como na fonética: a posição da língua aparece no gráfico.
+  \item Cada elipse vem dos autovetores e autovalores da covariância $\boldsymbol{\Sigma}_c$:
+  \[ \boldsymbol{\Sigma}_c = \mathbf{V} \boldsymbol{\Lambda} \mathbf{V}^\top \]
+  \item Classificador gaussiano por vogal, testado em falantes novos: \textbf{0,76} com $F_1, F_2$; \textbf{0,89} com $f_0, F_1, F_2, F_3$.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Erros do material anterior}
+\small
+\begin{itemize}
+  \item \texttt{plot\_gmm} era chamada mas nunca definida; só existia \texttt{plot\_kmeans}.
+  \item \texttt{scaler.fit(X)} usava um \texttt{X} que não existia; os dados estavam em \texttt{Freq}.
+  \item O K-means rodava nos dados padronizados e a mistura nos dados em Hz: as duas não eram comparáveis.
+  \item \texttt{Ellipse(position, w, h, angle)}: nas versões atuais do Matplotlib, o ângulo precisa ser \texttt{angle=}.
+  \item A mistura com 5 componentes usava só os homens e todas as 10 vogais misturadas: o número de grupos não correspondia a nenhuma pergunta.
+  \item \ve{Correção}: uma pergunta por análise. ``Quantos grupos de falantes?'' usa $f_0$; ``qual vogal?'' usa os formantes, com uma gaussiana por vogal.
+\end{itemize}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Muitas dimensões}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Dígitos escritos à mão}
+\figura{0.9\textwidth}{fig_digitos.pdf}
+\small
+\begin{itemize}
+  \item 1797 dígitos, cada um uma imagem de $8 \times 8$ pixels com 17 tons: \textbf{64 dimensões}.
+  \item Cerca de 134 exemplos de cada dígito no treino.
+  \item Quantos parâmetros tem uma gaussiana em 64 dimensões?
+\end{itemize}
+\vspace{0.3em}
+\footnotesize\color{Suave} E.~Alpaydin, C.~Kaynak. Optical recognition of handwritten digits. UCI, 1998. CC BY 4.0. doi:10.24432/C50P49
+\end{frame}
+
+\begin{frame}{A maldição da dimensionalidade}
+\figura{0.98\textwidth}{fig_dimensao.pdf}
+\vspace{-1em}
+\small
+\[
+p = \underbrace{(K - 1)}_{\text{pesos}} + \underbrace{K d}_{\text{médias}} + \underbrace{K\, \tfrac{d(d+1)}{2}}_{\text{covariâncias}}
+\qquad d = 64,\ K = 1:\ p = 2144
+\]
+\begin{itemize}
+  \item Com 134 exemplos e 2144 parâmetros, a covariância nem é inversível.
+  \item Na tabela: com 40 dimensões e 5 componentes, a acurácia despenca para 0,62. Com 10 a 20 dimensões, chega a 0,98.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Análise de componentes principais (PCA)}
+\small Procuramos as direções em que os dados mais variam. Com a covariância do treino $\mathbf{S} = \frac{1}{n}\sum_i (\mathbf{x}_i - \bar{\mathbf{x}})(\mathbf{x}_i - \bar{\mathbf{x}})^\top$:
+\[
+\max_{\|\mathbf{v}\| = 1} \mathbf{v}^\top \mathbf{S}\, \mathbf{v}
+\quad\Longrightarrow\quad
+\mathbf{S}\,\mathbf{v} = \lambda\,\mathbf{v}
+\]
+\begin{itemize}
+  \item As direções são os \textbf{autovetores} de $\mathbf{S}$; a variância em cada uma é o \textbf{autovalor}.
+  \item Projeção nas $k$ primeiras: $\mathbf{z} = \mathbf{V}_k^\top (\mathbf{x} - \bar{\mathbf{x}})$.
+  Reconstrução: $\hat{\mathbf{x}} = \bar{\mathbf{x}} + \mathbf{V}_k \mathbf{z}$.
+  \item Fração da variância mantida: $\sum_{j \le k} \lambda_j \big/ \sum_j \lambda_j$.
+\end{itemize}
+\vspace{0.3em}
+\footnotesize\color{Suave} K.~Pearson. On lines and planes of closest fit to systems of points in space. \emph{Philosophical Magazine}, 2(11), 1901.
+\end{frame}
+
+\begin{frame}{64 dimensões em poucas}
+\figura{0.98\textwidth}{fig_pca.pdf}
+\vspace{-1em}
+\small
+\begin{itemize}
+  \item 20 componentes guardam 90\% da variância. Em só 2, vários dígitos já formam grupos.
+  \item Os eixos são os autovetores da covariância dos 1347 dígitos de treino.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Reconstruindo com poucas componentes}
+\begin{columns}[c]
+\begin{column}{0.55\textwidth}
+\figura{\textwidth}{fig_reconstrucao.pdf}
+\end{column}
+\begin{column}{0.43\textwidth}
+\small
+\begin{itemize}
+  \item Cada linha: um dígito do teste e a reconstrução $\hat{\mathbf{x}} = \bar{\mathbf{x}} + \mathbf{V}_k \mathbf{z}$ com $k$ componentes.
+  \item Com 2, só um borrão médio. Com 10, já se lê o dígito. Com 20, quase idêntico.
+  \item O que fica de fora é, em grande parte, ruído de escrita: é por isso que reduzir a dimensão pode \textbf{melhorar} o classificador.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{O modelo gerativo imagina dígitos}
+\begin{columns}[c]
+\begin{column}{0.58\textwidth}
+\figura{\textwidth}{fig_gerados.pdf}
+\end{column}
+\begin{column}{0.4\textwidth}
+\small
+\begin{itemize}
+  \item Sorteamos pontos de cada mistura (20 dimensões, $K = 2$) e voltamos para 64 pixels.
+  \item Nenhum desses dígitos existe nos dados. É o que \textbf{gerativo} quer dizer: o modelo sabe como os dados nascem.
+  \item O BIC escolhe $K = 1$ para quase todos os dígitos; para o \textbf{1}, $K = 3$: há jeitos diferentes de escrevê-lo.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Os limites das misturas e do PCA}
+\small
+\begin{itemize}
+  \item \textbf{Gaussianas são elipses}. Grupos em forma de banana ou anel precisam de muitas componentes.
+  \item \textbf{EM acha máximos locais}: vários pontos de partida, sempre.
+  \item \textbf{AIC e BIC não acham a verdade}: só dizem quantos grupos os dados sustentam.
+  \item \textbf{O PCA não olha os rótulos}: maximiza a variância, não a separação entre classes. E é linear.
+  \item \textbf{Covariâncias custam dados}: em alta dimensão, ou se reduz a dimensão, ou se restringe a covariância (diagonal, compartilhada), ou se coletam mais dados.
+\end{itemize}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Mão no código}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Co-coding}
+\small Notebook: \texttt{aulas/aula06/notebooks/aula06\_aluno.ipynb}\\[0.5em]
+\begin{enumerate}
+  \item \textbf{Passo E}: responsabilidades pelo teorema de Bayes.
+  \item \textbf{Passo M}: pesos, médias e variâncias ponderadas.
+  \item \textbf{EM completo} na altura da voz, conferido com o scikit-learn.
+  \item \textbf{AIC e BIC} à mão, contando os parâmetros.
+  \item \textbf{Classificador gaussiano} das vogais, separando por falante.
+  \item \textbf{PCA do zero} com autovetores, conferido com o scikit-learn.
+  \item \textbf{Dígitos}: GMM por classe, dimensão vs.\ componentes, dígitos gerados.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Projeto integrador: marco 6}
+\begin{itemize}
+  \item Há \textbf{grupos escondidos} nos dados do grupo (clientes, regiões, períodos)? Ajustem uma mistura e usem o BIC.
+  \item Os grupos encontrados fazem sentido para alguém do domínio? Deem nomes a eles.
+  \item Quantos atributos o modelo usa, e quantos exemplos há? Se a conta não fecha, PCA ou seleção de atributos.
+  \item Separação treino/teste respeita as \textbf{unidades}? (Mesmo cliente, mesmo falante, mesmo paciente: sempre do mesmo lado.)
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Para casa}
+\begin{itemize}
+  \item Ajuste a mistura em $\log f_0$ em vez de $f_0$. O BIC muda de ideia?
+  \item Use $f_0$ e $F_3$ juntos (2D) para separar mulheres e crianças. A mistura encontra 3 grupos agora?
+  \item Troque a covariância completa por \texttt{covariance\_type='diag'} nos dígitos com 40 dimensões. Quantos parâmetros são agora, e o que acontece com a acurácia?
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Referências}
+\small
+\begin{itemize}
+  \item G.~E.~Peterson, H.~L.~Barney. Control methods used in a study of the vowels. \emph{JASA}, 24(2), 1952.
+  \item A.~Dempster, N.~Laird, D.~Rubin. Maximum likelihood from incomplete data via the EM algorithm. \emph{JRSS B}, 39(1), 1977.
+  \item H.~Akaike. A new look at the statistical model identification. \emph{IEEE Trans. Automatic Control}, 19(6), 1974.
+  \item G.~Schwarz. Estimating the dimension of a model. \emph{Annals of Statistics}, 6(2), 1978.
+  \item K.~Pearson. On lines and planes of closest fit to systems of points in space. \emph{Phil. Mag.}, 2(11), 1901.
+  \item C.~Bishop. \emph{Pattern Recognition and Machine Learning}. Springer, 2006, cap. 9 e 12.
+  \item J.~VanderPlas. \emph{Python Data Science Handbook}, cap. 5 (``In Depth: Gaussian Mixture Models'').
+\end{itemize}
+\end{frame}
+
+\end{document}

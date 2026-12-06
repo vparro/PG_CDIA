@@ -1,0 +1,350 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%  Projetos em Ciência de Dados - Aula 08 - Apresentação e defesa
+%  Compilar com XeLaTeX:  xelatex aula08.tex  (duas vezes)
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\documentclass[10pt,aspectratio=43]{beamer}
+\usetheme[background=dark,numbering=counter,progressbar=none,block=fill]{metropolis}
+
+\usepackage{fontspec}
+\setsansfont{TeX Gyre Heros}
+\setmonofont{Latin Modern Mono}
+\usepackage[brazil]{babel}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\usepackage{graphicx}
+
+%%%%%%% Paleta da apresentação
+
+\definecolor{Rosa}{HTML}{FF5CA8}
+\definecolor{Azul}{HTML}{1FA2FF}
+\definecolor{Laranja}{HTML}{FFA31A}
+\definecolor{Verde}{HTML}{6CC04A}
+\definecolor{Faixa}{HTML}{191919}
+\definecolor{Suave}{HTML}{8C8C8C}
+
+\setbeamercolor{background canvas}{bg=black}
+\setbeamercolor{normal text}{fg=white,bg=black}
+\setbeamercolor{frametitle}{bg=Faixa,fg=white}
+\setbeamercolor{title separator}{fg=Rosa}
+\setbeamercolor{alerted text}{fg=Azul}
+\setbeamercolor{example text}{fg=Laranja}
+\setbeamercolor{block title}{bg=Faixa,fg=white}
+\setbeamercolor{block body}{bg=Faixa!60!black,fg=white}
+\setbeamercolor{footnote}{fg=Suave}
+\setbeamerfont{frametitle}{series=\bfseries,size=\normalsize}
+\setbeamerfont{title}{series=\bfseries}
+\setbeamertemplate{enumerate item}{\color{Suave}\insertenumlabel.}
+\setbeamertemplate{itemize item}{\color{Rosa}\textbullet}
+
+\newcommand{\az}[1]{\textcolor{Azul}{#1}}
+\newcommand{\la}[1]{\textcolor{Laranja}{#1}}
+\newcommand{\rs}[1]{\textcolor{Rosa}{#1}}
+\newcommand{\ve}[1]{\textcolor{Verde}{#1}}
+\newcommand{\figura}[2]{\begin{center}\includegraphics[width=#1]{figuras/#2}\end{center}}
+\newcommand{\argmax}{\operatorname*{arg\,max}}
+
+\title{Apresentação e defesa}
+\subtitle{O que os dados \az{dizem}, e o que \rs{não dizem}}
+\author{V.C.Parro}
+\institute{Projetos em Ciência de Dados $\cdot$ Aula 08}
+\date{}
+\addtobeamertemplate{title page}{}{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=south east] at ($(current page.south east)+(-0.7,0.9)$)
+      {\includegraphics[height=0.75cm]{figuras/logo_maua_branco.png}};
+  \end{tikzpicture}}
+
+
+\begin{document}
+
+\maketitle
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Questão da aula}
+\centering
+\large Seu modelo tem AUC de 0,88. \textbf{E daí?}\\[0.8em]
+\normalsize Que decisão muda por causa dele? Quanto ela vale? E quanto você confia nisso?\\[1.5em]
+\small\color{Suave} Na banca, ninguém pergunta qual biblioteca vocês usaram. Perguntam o que fazer na segunda-feira.
+\end{frame}
+
+\begin{frame}{Objetivos}
+\begin{enumerate}
+  \item Organizar a apresentação em torno de uma \textbf{decisão}, não de um algoritmo.
+  \item Mostrar números com \textbf{incerteza} e traduzi-los para o \textbf{negócio}.
+  \item Conferir se as probabilidades do modelo merecem confiança (\textbf{calibração}).
+  \item Fazer a \textbf{auditoria} do projeto com os erros que vimos ao longo do curso.
+  \item Documentar o modelo num \textbf{model card} e defender o trabalho diante da banca.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Roteiro dos 200 minutos}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Tempo & Bloco & Conteúdo\\
+\midrule
+0--10    & Abertura    & AUC 0,88. E daí?\\
+10--50   & Teoria      & Decisão, incerteza, lucro, calibração, model card\\
+50--100  & Co-coding   & Auditoria do projeto do grupo\\
+100--110 & Intervalo   & \\
+110--190 & Defesas     & 10 + 5 minutos por grupo\\
+190--200 & Fechamento  & O que levar do curso\\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{O que a banca quer saber}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{As cinco perguntas de toda defesa}
+\begin{enumerate}
+  \item \textbf{Qual é a decisão?} Quem usa o modelo, para fazer o quê, e o que fazia antes.
+  \item \textbf{De onde vêm os dados, e o que falta neles?} Quem ficou de fora, duplicatas, vazamento.
+  \item \textbf{Comparado com quê?} A linha de base: a regra atual, a classe mais comum, um modelo simples.
+  \item \textbf{Quanto confiar?} Intervalos, não só médias. Validação que imita o uso real.
+  \item \textbf{O que pode dar errado?} Os limites, e como saber que o modelo parou de funcionar.
+\end{enumerate}
+\vspace{0.6em}
+\small\color{Suave} Um bom teste: se a banca só visse o primeiro e o último slide, ela entenderia o que vocês recomendam?
+\end{frame}
+
+\begin{frame}{Dez minutos, oito slides}
+\footnotesize
+\begin{center}
+\begin{tabular}{@{}clp{0.55\textwidth}@{}}
+\toprule
+& Slide & O que responde\\
+\midrule
+1 & A decisão & Quem decide, o quê, e quanto vale acertar\\
+2 & Os dados & Origem, tamanho, período, o que foi limpo e por quê\\
+3 & A linha de base & O que acontece hoje, sem modelo\\
+4 & O modelo e a validação & Como foi separado treino e teste, e por quê assim\\
+5 & O resultado & Uma métrica que importa, com intervalo\\
+6 & O que o modelo aprendeu & SHAP: os 2 ou 3 fatores, em linguagem do negócio\\
+7 & A recomendação & Limiar, custo, ganho esperado\\
+8 & Os limites & Onde não usar, o que monitorar, próximos passos\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item Detalhes técnicos vão para o \textbf{apêndice}: é ali que vocês respondem as perguntas difíceis.
+\end{itemize}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Números com honestidade}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Um número sem intervalo não é um resultado}
+\figura{\textwidth}{fig_ic_modelos.pdf}
+\vspace{-0.6em}
+\small
+\begin{itemize}
+  \item Vinho tinto sem duplicatas (Aula 7), previsões fora da amostra (validação cruzada 5 vezes).
+  \item XGBoost 0,885, logística 0,875. Os intervalos se sobrepõem quase inteiros.
+  \item Bootstrap \textbf{pareado} (os mesmos vinhos para os dois): o XGBoost é melhor em 92\% das reamostras, por uma diferença de 0,01. Vale a complexidade a mais? Isso é uma decisão, não uma conta.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Traduza a métrica para o negócio}
+\figura{0.88\textwidth}{fig_lucro_limiar.pdf}
+\vspace{-0.6em}
+\small
+\begin{itemize}
+  \item Cenário \textbf{ilustrativo}: vender como premium se $P(\text{bom}) \geq$ limiar. Ganho de R\$~30 por vinho bom, perda de R\$~20 por ruim.
+  \item Vender tudo como premium: prejuízo de R\$~18 mil. Um oráculo: R\$~5,5 mil. XGBoost no melhor limiar (0,45): \ve{R\$~1,4 mil}; logística (0,31): R\$~1,1 mil.
+  \item Se as probabilidades fossem perfeitas, o limiar ótimo seria $\frac{\text{custo}}{\text{ganho} + \text{custo}} = 0{,}4$, e não 0,5 (Aulas 2 e 5).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Quando o modelo diz 80\%, acontece 80\%?}
+\figura{\textwidth}{fig_calibracao.pdf}
+\vspace{-0.6em}
+\small
+\begin{itemize}
+  \item \textbf{Calibração}: entre os vinhos com $P \approx 0{,}6$, quantos são bons de fato? A logística acerta: 0,60 previsto, 0,60 observado.
+  \item O XGBoost é \textbf{confiante demais} no alto: diz 0,60 e acontecem 0,46; diz 0,81 e acontecem 0,70. Ordena bem (AUC maior), mas as probabilidades exageram.
+  \item Se a decisão usa a probabilidade (custo, preço, fila), calibrar importa tanto quanto a AUC. Escore de Brier: 0,083 (XGBoost), 0,087 (logística), 0,117 (só a prevalência).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Um gráfico, uma mensagem}
+\figura{\textwidth}{fig_um_grafico.pdf}
+\vspace{-0.6em}
+\small
+\begin{itemize}
+  \item À esquerda, o gráfico padrão: arco-íris sem significado, nomes de variáveis, título que descreve o eixo.
+  \item À direita: ordenado, cinza para o contexto, cor só no que importa, e o \textbf{título é a conclusão}.
+  \item Pergunta para cada slide: qual é a \textbf{única} coisa que a banca deve lembrar daqui?
+\end{itemize}
+\vspace{-0.3em}
+\footnotesize\color{Suave} C.~N.~Knaflic. \emph{Storytelling with Data}. Wiley, 2015. C.~O.~Wilke. \emph{Fundamentals of Data Visualization}. O'Reilly, 2019.
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Auditoria: os erros que vimos no curso}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{A lista de verificação do projeto}
+\scriptsize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.43\textwidth}c>{\raggedright\arraybackslash}p{0.38\textwidth}@{}}
+\toprule
+Erro & Aula & Como verificar\\
+\midrule
+Acurácia com classes desbalanceadas & 2, 7 & comparar com ``sempre a classe comum''\\
+Sem linha de base & 2 & toda métrica ao lado da linha de base\\
+Códigos de categoria tratados como números & 3 & \texttt{LabelEncoder} só no alvo\\
+Zeros que são dados faltantes & 4 & contar zeros impossíveis por coluna\\
+Métrica sem intervalo & 4 & bootstrap ou validação cruzada repetida\\
+Padronização ajustada antes da divisão & 5, 7 & \texttt{Pipeline}: tudo ajustado só no treino\\
+\texttt{KFold} sem embaralhar & 5, 7 & \texttt{shuffle=True} e \texttt{StratifiedKFold}\\
+Mesma unidade no treino e no teste & 6 & \texttt{GroupKFold} por cliente, paciente, falante\\
+Número de grupos sem critério & 6 & BIC, e conhecimento do domínio\\
+Linhas duplicadas & 7 & \texttt{df.duplicated().sum()} antes de tudo\\
+Importâncias de tipos diferentes comparadas & 4, 7 & dizer qual importância, preferir SHAP e permutação\\
+Explicar antes de validar & 7 & primeiro o resultado com intervalo, depois o SHAP\\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+\begin{frame}{Vazamento: o erro mais caro}
+\begin{itemize}
+  \item Kapoor e Narayanan (2023) revisaram estudos que usam aprendizado de máquina em 17 áreas científicas e encontraram vazamento de dados em centenas de artigos.
+  \item Os tipos mais comuns são os que vimos: pré-processamento com os dados de teste, duplicatas, a mesma unidade dos dois lados, atributos que só existem depois do resultado.
+  \item No curso: 23\% dos vinhos de teste tinham um gêmeo no treino (Aula 7); a floresta parecia 4 pontos de AUC melhor do que era.
+  \item Pergunta-chave para cada atributo: \textbf{eu teria este valor no momento da decisão}?
+\end{itemize}
+\vspace{0.5em}
+\footnotesize\color{Suave} S.~Kapoor, A.~Narayanan. Leakage and the reproducibility crisis in machine-learning-based science. \emph{Patterns}, 4(9), 2023.
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Documentar e defender}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Model card: a bula do modelo}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\small
+\begin{itemize}
+  \item \textbf{Uso pretendido}: para quê, por quem, e onde \textbf{não} usar.
+  \item \textbf{Dados}: origem, período, limpeza, quem está sub-representado.
+  \item \textbf{Métricas}: com intervalo, e por subgrupo quando fizer sentido.
+  \item \textbf{Limites e riscos}: o que pode dar errado, e com quem.
+  \item \textbf{Manutenção}: o que monitorar, quando retreinar.
+\end{itemize}
+\end{column}
+\begin{column}{0.5\textwidth}
+\scriptsize
+\begin{block}{Exemplo: vinho premium}
+\textbf{Uso}: triagem de lotes para a linha premium; não substitui a prova do enólogo.\\
+\textbf{Dados}: 1359 vinhos tintos portugueses distintos (240 duplicatas removidas), 13,5\% bons.\\
+\textbf{Métrica}: AUC 0,885 [0,862; 0,908]; limiar 0,45.\\
+\textbf{Limites}: só vinho verde tinto; probabilidades altas exageram (calibrar); nota de especialista é subjetiva.\\
+\textbf{Monitorar}: fração de vendidos como premium que voltam.
+\end{block}
+\end{column}
+\end{columns}
+\vspace{0.3em}
+\footnotesize\color{Suave} M.~Mitchell et al. Model cards for model reporting. \emph{FAccT}, 2019. T.~Gebru et al. Datasheets for datasets. \emph{Communications of the ACM}, 64(12), 2021.
+\end{frame}
+
+\begin{frame}{Como responder uma pergunta difícil}
+\begin{itemize}
+  \item Separe o que vocês \textbf{mediram} do que vocês \textbf{acham}. ``Medimos X; nossa hipótese para isso é Y.''
+  \item ``Não sei'' é uma resposta aceitável quando vem com ``e testaria assim''.
+  \item Correlação não é causa: o SHAP diz o que o \textbf{modelo} usa, não o que \textbf{causa} o resultado.
+  \item Tenham no apêndice: a matriz de confusão no limiar escolhido, a curva de calibração, o teste com e sem a limpeza principal, e um exemplo de erro do modelo.
+  \item Se a banca encontrar um erro, reconheçam, digam o efeito provável e o que mudariam. Defender um erro custa mais que o erro.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Critérios de avaliação}
+\small
+\begin{center}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.3\textwidth}c>{\raggedright\arraybackslash}p{0.5\textwidth}@{}}
+\toprule
+Critério & Peso & O que a banca procura\\
+\midrule
+Pergunta e decisão & 15\% & problema claro, decisão e valor definidos\\
+Dados e qualidade & 20\% & origem citada, limpeza justificada, sem vazamento\\
+Modelagem e validação & 25\% & linha de base, validação adequada, intervalos\\
+Interpretação & 15\% & o que o modelo aprendeu, em linguagem do negócio\\
+Comunicação & 15\% & oito slides, uma mensagem por slide, tempo respeitado\\
+Reprodutibilidade & 10\% & repositório organizado, notebook roda do início ao fim\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+\begin{frame}{As defesas}
+\begin{itemize}
+  \item Cada grupo: \textbf{10 minutos} de apresentação e \textbf{5 minutos} de perguntas.
+  \item Todos os integrantes devem conseguir responder sobre qualquer parte do trabalho.
+  \item Entregar antes da apresentação: link do repositório, os slides em PDF e o model card.
+  \item Os outros grupos fazem uma pergunta cada: a melhor pergunta também conta.
+\end{itemize}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Mão no código}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Co-coding: auditoria do projeto}
+\small Notebook: \texttt{aulas/aula08/notebooks/aula08\_aluno.ipynb}. Primeiro no vinho, depois nos dados do grupo.\\[0.5em]
+\begin{enumerate}
+  \item \textbf{Duplicatas} e gêmeos entre treino e teste.
+  \item \textbf{Unidades} dos dois lados da divisão, e a divisão por grupo.
+  \item \textbf{Linha de base}: prevalência, acurácia e Brier de não ter modelo.
+  \item \textbf{Bootstrap pareado}: o modelo novo é melhor mesmo?
+  \item \textbf{Limiar por custo}: o lucro de cada limiar.
+  \item \textbf{Calibração}: tabela de confiabilidade e escore de Brier.
+  \item \textbf{Model card} gerado a partir dos números calculados.
+\end{enumerate}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{O que levar do curso}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Oito aulas, uma ideia em cada}
+\footnotesize
+\begin{center}
+\begin{tabular}{@{}cl>{\raggedright\arraybackslash}p{0.5\textwidth}@{}}
+\toprule
+Aula & Tema & A ideia\\
+\midrule
+1 & Pensamento probabilístico & crença é uma distribuição, e os dados a atualizam\\
+2 & Naive Bayes & classificar é calcular uma posteriori; desbalanceamento muda tudo\\
+3 & Entropia e árvores & informação mede surpresa; a ROC mostra todos os limiares\\
+4 & Florestas & muitos votos fracos e diferentes valem mais que um forte\\
+5 & Gradiente & aprender é descer uma montanha de custo\\
+6 & Misturas gaussianas & grupos escondidos, EM, e o custo de muitas dimensões\\
+7 & XGBoost e SHAP & árvores em fila corrigem erros; Shapley divide o crédito\\
+8 & Defesa & um modelo só vale pela decisão que melhora\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+\begin{frame}{Referências}
+\footnotesize
+\begin{itemize}
+  \item C.~N.~Knaflic. \emph{Storytelling with Data}. Wiley, 2015.
+  \item C.~O.~Wilke. \emph{Fundamentals of Data Visualization}. O'Reilly, 2019. \url{https://clauswilke.com/dataviz/}
+  \item M.~Mitchell et al. Model cards for model reporting. \emph{FAccT}, 2019.
+  \item T.~Gebru et al. Datasheets for datasets. \emph{Communications of the ACM}, 64(12), 2021.
+  \item S.~Kapoor, A.~Narayanan. Leakage and the reproducibility crisis in machine-learning-based science. \emph{Patterns}, 4(9), 2023.
+  \item G.~W.~Brier. Verification of forecasts expressed in terms of probability. \emph{Monthly Weather Review}, 78(1), 1950.
+  \item A.~Niculescu-Mizil, R.~Caruana. Predicting good probabilities with supervised learning. \emph{ICML}, 2005.
+  \item P.~Cortez et al. Modeling wine preferences by data mining. \emph{Decision Support Systems}, 47(4), 2009.
+\end{itemize}
+\end{frame}
+
+\end{document}

@@ -1,0 +1,22 @@
+name: Notebooks rodam do início ao fim
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '0 6 1 * *'   # todo dia 1: detecta quando uma biblioteca nova quebra algo
+
+jobs:
+  executa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - name: Executa as versões do professor
+        run: |
+          for nb in aulas/*/notebooks/*_professor.ipynb; do
+            jupyter nbconvert --to notebook --execute "$nb" --output /tmp/saida.ipynb --ExecutePreprocessor.timeout=900
+          done

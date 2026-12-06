@@ -1,0 +1,653 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%  Projetos em Ciência de Dados - Aula 01 - Pensamento probabilístico
+%  Compilar com XeLaTeX:  xelatex aula01.tex  (duas vezes)
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\documentclass[10pt,aspectratio=43]{beamer}
+\usetheme[background=dark,numbering=counter,progressbar=none,block=fill]{metropolis}
+
+\usepackage{fontspec}
+\setsansfont{TeX Gyre Heros}
+\setmonofont{Latin Modern Mono}
+\usepackage[brazil]{babel}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\usepackage{graphicx}
+
+%%%%%%% Paleta da apresentação
+
+\definecolor{Rosa}{HTML}{FF5CA8}
+\definecolor{Azul}{HTML}{1FA2FF}
+\definecolor{Laranja}{HTML}{FFA31A}
+\definecolor{Verde}{HTML}{6CC04A}
+\definecolor{Faixa}{HTML}{191919}
+\definecolor{Suave}{HTML}{8C8C8C}
+
+\setbeamercolor{background canvas}{bg=black}
+\setbeamercolor{normal text}{fg=white,bg=black}
+\setbeamercolor{frametitle}{bg=Faixa,fg=white}
+\setbeamercolor{title separator}{fg=Rosa}
+\setbeamercolor{alerted text}{fg=Azul}
+\setbeamercolor{example text}{fg=Laranja}
+\setbeamercolor{block title}{bg=Faixa,fg=white}
+\setbeamercolor{block body}{bg=Faixa!60!black,fg=white}
+\setbeamercolor{footnote}{fg=Suave}
+\setbeamerfont{frametitle}{series=\bfseries,size=\normalsize}
+\setbeamerfont{title}{series=\bfseries}
+\setbeamertemplate{enumerate item}{\color{Suave}\insertenumlabel.}
+\setbeamertemplate{itemize item}{\color{Rosa}\textbullet}
+
+\newcommand{\az}[1]{\textcolor{Azul}{#1}}
+\newcommand{\la}[1]{\textcolor{Laranja}{#1}}
+\newcommand{\rs}[1]{\textcolor{Rosa}{#1}}
+\newcommand{\ve}[1]{\textcolor{Verde}{#1}}
+\newcommand{\figura}[2]{\begin{center}\includegraphics[width=#1]{figuras/#2}\end{center}}
+
+\title{Pensamento probabilístico}
+\subtitle{\az{Atualizando} a \la{crença} com os dados}
+\author{V.C.Parro}
+\institute{Projetos em Ciência de Dados $\cdot$ Aula 01}
+\date{}
+\addtobeamertemplate{title page}{}{%
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=south east] at ($(current page.south east)+(-0.7,0.9)$)
+      {\includegraphics[height=0.75cm]{figuras/logo_maua_branco.png}};
+  \end{tikzpicture}}
+
+\begin{document}
+
+\maketitle
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Tomada de decisão}
+\begin{flushright}
+\itshape
+Uma decisão era sensata, mesmo que levasse a consequências desastrosas, se as evidências disponíveis
+indicassem que era a melhor decisão a se tomar; e uma decisão foi tola, mesmo que tenha levado às
+consequências mais felizes possíveis, se não fosse razoável esperar essas consequências.
+
+\vspace{0.5em}\upshape Heródoto
+\end{flushright}
+\end{frame}
+
+\begin{frame}{Questão da aula}
+\centering\large
+Um dado é \az{honesto}?\\[1em]
+\normalsize Três pessoas acreditam em coisas diferentes.\\
+Quantos lançamentos são precisos para elas \la{concordarem}?\\[1em]
+\small\color{Suave} E se uma delas se recusar a mudar de ideia?
+\end{frame}
+
+\begin{frame}{Objetivos}
+\begin{enumerate}
+  \item Ler probabilidade como \textbf{grau de crença}, e não só como frequência.
+  \item Nomear e calcular \textbf{priori}, \textbf{verossimilhança}, \textbf{evidência} e \textbf{posteriori}.
+  \item \textbf{Atualizar} uma crença com dados, à mão e em código.
+  \item Entender por que crenças diferentes \textbf{convergem} e quando \textbf{não} convergem.
+  \item Medir a \textbf{incerteza} que sobra depois dos dados.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Roteiro dos 200 minutos}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Tempo & Bloco & Conteúdo\\
+\midrule
+0--10    & Abertura   & A questão do dado e o projeto integrador\\
+10--55   & Teoria 1   & Probabilidade, condicional e Bayes\\
+55--105  & Co-coding 1 & Mamografia e o dado honesto, do zero\\
+105--115 & Intervalo  & \\
+115--160 & Teoria 2   & Conjugação, convergência e Cromwell\\
+160--190 & Co-coding 2 & Weldon (1894) e uma ação como um dado\\
+190--200 & Fechamento & Marco 1 do projeto integrador\\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Probabilidade}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Probabilidade}
+\begin{flushright}
+\itshape
+``\dots a teoria das probabilidades é basicamente o senso comum que se reduz ao cálculo: faz-nos
+apreciar com precisão o que as mentes percebem por um tipo de instinto, sem que elas frequentemente
+sejam capazes de percebê-lo.''
+
+\vspace{0.5em}\upshape Pierre Simon de Laplace, \emph{Théorie analytique des probabilités}
+\end{flushright}
+\end{frame}
+
+\begin{frame}{Duas leituras da mesma probabilidade}
+\begin{columns}[T]
+\column{0.48\textwidth}
+\az{\textbf{Frequência}}\\[0.3em]
+\small Proporção de vezes que o evento ocorre quando repetimos o experimento muitas vezes.
+\[
+P(\text{par}) = \lim_{N\to\infty}\frac{N_{\text{par}}}{N}
+\]
+\column{0.48\textwidth}
+\la{\textbf{Crença}}\\[0.3em]
+\small Grau de confiança numa afirmação, dado o que sabemos. Vale também para o que não se repete:
+\emph{``este dado é honesto''}.
+\[
+P(\theta \mid \text{dados})
+\]
+\end{columns}
+\vspace{0.6em}
+\figura{0.58\textwidth}{fig_frequencia.pdf}
+\vspace{-1.2em}\centering\footnotesize\color{Suave} Três sequências simuladas de lançamentos: a frequência oscila e se estabiliza em 0,5.
+\end{frame}
+
+\begin{frame}{Axiomas de Kolmogorov}
+Para um espaço amostral $S$ e eventos $E \subseteq S$:
+\begin{enumerate}
+  \item $P(E) \ge 0$
+  \item $P(S) = 1$
+  \item Se $E_1 \cap E_2 = \emptyset$ (mutuamente exclusivos), então
+  \[
+  P(E_1 \cup E_2) = P(E_1) + P(E_2)
+  \]
+\end{enumerate}
+\vspace{0.5em}
+Para resultados equiprováveis:
+\[
+P(E) = \frac{\text{número de resultados em } E}{\text{número total de resultados em } S}
+\qquad\text{dois dados: } P(s_{ij}) = \frac{1}{36}
+\]
+\end{frame}
+
+\begin{frame}{Probabilidade condicional}
+\begin{columns}[c]
+\column{0.42\textwidth}
+\centering
+\begin{tikzpicture}[scale=0.9]
+  \begin{scope}
+    \clip (0,0) circle (1.1);
+    \fill[Azul!45] (1.2,0) circle (1.1);
+  \end{scope}
+  \draw[Azul,thick] (0,0) circle (1.1) node[left=6pt,white] {$A$};
+  \draw[Laranja,thick] (1.2,0) circle (1.1) node[right=6pt,white] {$B$};
+  \node[white] at (0.6,-1.45) {\small $A \cap B$};
+\end{tikzpicture}
+\column{0.56\textwidth}
+Sabendo que $B$ ocorreu, o universo passa a ser $B$:
+\[
+\boxed{P(A \mid B) = \frac{P(A \cap B)}{P(B)}}
+\]
+\small Regra do produto:
+\[
+P(A \cap B) = P(A \mid B)\,P(B) = P(B \mid A)\,P(A)
+\]
+\end{columns}
+\vspace{0.8em}
+\small Dos pacientes que chegam à emergência, 25\% são homens hipertensos e 50\% são homens.\\
+\ve{Qual a probabilidade de um paciente ser hipertenso, sabendo que é homem?}\quad
+$\dfrac{0{,}25}{0{,}50} = 0{,}5$
+\end{frame}
+
+\begin{frame}{Independência}
+$A$ e $B$ são \az{independentes} quando saber de um não muda a chance do outro:
+\[
+P(A \mid B) = P(A)
+\quad\Longleftrightarrow\quad
+P(A \cap B) = P(A)\,P(B)
+\]
+\vspace{0.3em}
+\small Um dado, $A = \{\text{par}\} = \{2,4,6\}$ e $B = \{1,2\}$:
+\[
+P(A \cap B) = P(\{2\}) = \tfrac{1}{6}
+\qquad
+P(A)\,P(B) = \tfrac{1}{2}\cdot\tfrac{1}{3} = \tfrac{1}{6}
+\quad\Rightarrow\quad\text{independentes}
+\]
+\vspace{0.3em}
+\normalsize Dois lançamentos de moeda são independentes, mas \textbf{não} são disjuntos:
+\[
+P(\text{cara}_1 \cap \text{cara}_2) = \tfrac{1}{4} \neq 0
+\]
+\end{frame}
+
+\begin{frame}{Cuidado: disjuntos \emph{não} são independentes}
+\begin{columns}[c]
+\column{0.40\textwidth}
+\centering
+\begin{tikzpicture}[scale=0.85]
+  \draw[Azul,thick,fill=Azul!30] (0,0) circle (0.9) node[white] {$A$};
+  \draw[Laranja,thick,fill=Laranja!30] (2.3,0) circle (0.9) node[white] {$B$};
+  \node[white] at (1.15,-1.35) {\small $A \cap B = \emptyset$};
+\end{tikzpicture}
+\column{0.58\textwidth}
+\small $A = \{\text{par}\}$, $B = \{\text{ímpar}\}$:
+\[
+P(A \cap B) = 0 \;\neq\; P(A)\,P(B) = \tfrac{1}{4}
+\]
+Se sei que saiu par, \textbf{tenho certeza} de que não saiu ímpar:
+\[
+P(B \mid A) = 0 \neq P(B) = \tfrac{1}{2}
+\]
+\end{columns}
+\vspace{0.8em}
+\begin{block}{Regra}
+Eventos disjuntos com probabilidade positiva são sempre \rs{dependentes}: um exclui o outro.
+\end{block}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Teorema de Bayes}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Da regra do produto ao teorema de Bayes}
+Igualando as duas formas da regra do produto:
+\[
+P(\theta \mid D)\,P(D) = P(D \mid \theta)\,P(\theta)
+\]
+{\Large\[
+\textcolor{Laranja}{P(\theta \mid D)} =
+\frac{\textcolor{Azul}{P(D \mid \theta)}\;\textcolor{Rosa}{P(\theta)}}{\textcolor{Verde}{P(D)}}
+\]}
+\vspace{0.3em}
+\small
+\begin{tabular}{@{}lll@{}}
+\rs{$P(\theta)$}        & priori          & o que eu acreditava antes dos dados\\
+\az{$P(D \mid \theta)$} & verossimilhança & quão bem cada hipótese explica os dados\\
+\ve{$P(D)$}             & evidência       & normalização: $\sum_\theta P(D \mid \theta)P(\theta)$\\
+\la{$P(\theta \mid D)$} & posteriori      & o que passo a acreditar depois dos dados\\
+\end{tabular}
+\end{frame}
+
+\begin{frame}{Um exame de mamografia}
+\begin{itemize}
+  \item \rs{1\%} das mulheres examinadas têm câncer de mama.
+  \item O exame detecta \az{80\%} dos casos de câncer.
+  \item O exame dá positivo em \az{9,6\%} das mulheres sem câncer.
+\end{itemize}
+\vspace{0.6em}
+\centering\large
+O exame deu positivo.\\
+Qual a chance de ter câncer?\\[0.6em]
+\small\color{Suave} Antes de calcular: escreva seu palpite.
+\end{frame}
+
+\begin{frame}{Pensando em 1000 mulheres}
+\centering
+\begin{tikzpicture}[
+  every node/.style={font=\small,text=white},
+  caixa/.style={draw=Suave,rounded corners=2pt,inner sep=4pt,minimum width=2.1cm,align=center},
+  seta/.style={-{Stealth},Suave},
+  level distance=1.4cm]
+  \node[caixa] (t) at (0,0) {1000 mulheres};
+  \node[caixa,draw=Rosa] (c) at (-3,-1.4) {10 com câncer};
+  \node[caixa] (s) at (3,-1.4) {990 sem câncer};
+  \node[caixa,draw=Laranja] (cp) at (-4.3,-2.9) {8 positivos};
+  \node[caixa] (cn) at (-1.7,-2.9) {2 negativos};
+  \node[caixa,draw=Laranja] (sp) at (1.7,-2.9) {95 positivos};
+  \node[caixa] (sn) at (4.3,-2.9) {895 negativos};
+  \draw[seta] (t) -- node[above left]{1\%} (c);
+  \draw[seta] (t) -- node[above right]{99\%} (s);
+  \draw[seta] (c) -- node[left]{80\%} (cp);
+  \draw[seta] (c) -- (cn);
+  \draw[seta] (s) -- node[left]{9,6\%} (sp);
+  \draw[seta] (s) -- (sn);
+\end{tikzpicture}
+\vspace{0.6em}
+\[
+P(\text{câncer} \mid +) = \frac{8}{8 + 95} \approx \la{7{,}8\%}
+\]
+\end{frame}
+
+\begin{frame}{O mesmo cálculo com Bayes}
+\[
+P(C \mid +) =
+\frac{\az{P(+ \mid C)}\;\rs{P(C)}}
+     {\az{P(+ \mid C)}\,\rs{P(C)} + P(+ \mid \bar C)\,P(\bar C)}
+\]
+\[
+= \frac{0{,}80 \times 0{,}01}{0{,}80 \times 0{,}01 + 0{,}096 \times 0{,}99}
+= \frac{0{,}008}{0{,}103} \approx \la{0{,}078}
+\]
+\vspace{0.3em}
+\begin{block}{O que aprendemos}
+Um exame bom não basta: a \rs{priori} (prevalência de 1\%) pesa muito. Um segundo exame positivo usa
+0,078 como nova priori e leva a posteriori a cerca de 41\%.
+\end{block}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{O problema do dado honesto}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Modelando o problema}
+\begin{itemize}
+  \item Quantidade desconhecida: $\theta = P(\text{face par})$. Num dado honesto, $\theta = 0{,}5$.
+  \item Cada lançamento é um ensaio de Bernoulli: par ($x = 1$) com probabilidade $\theta$.
+  \item Em $N$ lançamentos com $k$ pares, a \az{verossimilhança} é binomial:
+\end{itemize}
+\[
+\az{P(k \mid \theta, N)} = \binom{N}{k}\,\theta^{k}\,(1-\theta)^{N-k}
+\]
+\vspace{0.3em}
+\small Ela não é uma distribuição em $\theta$: é uma função de $\theta$ que diz quão bem cada valor
+explica os $k$ pares observados.
+\end{frame}
+
+\begin{frame}{Três crenças iniciais}
+\small A \rs{priori} sobre $\theta \in [0,1]$ é uma distribuição beta:
+\[
+\rs{p(\theta)} = \mathrm{Beta}(\theta \mid a, b) = \frac{\theta^{a-1}(1-\theta)^{b-1}}{B(a,b)}
+\qquad
+\mathbb{E}[\theta] = \frac{a}{a+b}
+\]
+\figura{0.78\textwidth}{fig_crencas.pdf}
+\vspace{-1em}
+\footnotesize
+\az{Uniforme}: não sei nada.\quad \la{Confiante}: dados costumam ser honestos.\quad
+\rs{Desconfiada}: acho que este favorece ímpares.
+\end{frame}
+
+\begin{frame}{Atualizando: a conta da posteriori}
+\[
+\la{p(\theta \mid k)} \;\propto\; \az{\theta^{k}(1-\theta)^{N-k}} \cdot \rs{\theta^{a-1}(1-\theta)^{b-1}}
+= \theta^{\,a+k-1}\,(1-\theta)^{\,b+N-k-1}
+\]
+\vspace{0.3em}
+\[
+\boxed{\;\la{p(\theta \mid k)} = \mathrm{Beta}\big(\theta \mid a + k,\; b + N - k\big)\;}
+\]
+\vspace{0.5em}
+\begin{itemize}
+  \item A priori beta com verossimilhança binomial dá posteriori beta: \textbf{priori conjugada}.
+  \item Atualizar é somar: $a \leftarrow a + \text{pares}$, $b \leftarrow b + \text{ímpares}$.
+  \item $a$ e $b$ funcionam como \emph{pseudo-observações} que a crença já trazia.
+  \item Tanto faz atualizar lançamento a lançamento ou tudo de uma vez.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{As três crenças convergem}
+\figura{\textwidth}{fig_atualizacao.pdf}
+\vspace{-0.8em}
+\centering\small Mesmos 2000 lançamentos simulados de um dado honesto para as três pessoas.
+\end{frame}
+
+\begin{frame}{Por que convergem: o peso da priori}
+A média da posteriori é uma média ponderada:
+\[
+\mathbb{E}[\theta \mid k] = \frac{a+k}{a+b+N}
+= \rs{w}\,\underbrace{\frac{a}{a+b}}_{\text{priori}} + (1-\rs{w})\,\underbrace{\frac{k}{N}}_{\text{dados}},
+\qquad \rs{w} = \frac{a+b}{a+b+N}
+\]
+\figura{0.72\textwidth}{fig_peso.pdf}
+\vspace{-1em}
+\centering\small A crença confiante ``vale'' 60 lançamentos. Com 2000, pesa menos de 3\%.
+\end{frame}
+
+\begin{frame}{Por que vira uma gaussiana cada vez mais estreita}
+\begin{columns}[c]
+\column{0.5\textwidth}
+\small
+\[
+\mathrm{Var}[\theta \mid k] = \frac{(a+k)(b+N-k)}{(a+b+N)^2(a+b+N+1)}
+\]
+\[
+\approx \frac{\hat\theta(1-\hat\theta)}{N},\qquad \hat\theta = \frac{k}{N}
+\]
+Para $N$ grande, a posteriori se aproxima de
+\[
+\mathcal{N}\!\left(\hat\theta,\ \frac{\hat\theta(1-\hat\theta)}{N}\right)
+\]
+(teorema de Bernstein-von Mises).
+\column{0.5\textwidth}
+\includegraphics[width=\textwidth]{figuras/fig_gaussiana.pdf}\\[0.3em]
+\includegraphics[width=\textwidth]{figuras/fig_largura.pdf}
+\end{columns}
+\vspace{0.3em}
+\centering\small A largura cai com $1/\sqrt{N}$: para dividir a incerteza por 2, são precisos \la{4 vezes} mais dados.
+\end{frame}
+
+\begin{frame}{Respeitar a crença: a regra de Cromwell}
+\small Se a priori dá probabilidade \rs{zero} a um valor, a posteriori também dá, sejam quais forem os dados:
+\[
+p(\theta) = 0 \;\Rightarrow\; p(\theta \mid D) \propto P(D \mid \theta)\cdot 0 = 0
+\]
+\figura{0.95\textwidth}{fig_cromwell.pdf}
+\vspace{-1em}
+\begin{flushright}\footnotesize\itshape
+``Eu vos imploro, pelas entranhas de Cristo, considerai ser possível que estejais enganados.''\\
+\upshape Oliver Cromwell, 1650
+\end{flushright}
+\end{frame}
+
+\begin{frame}{O que sobra de incerteza}
+\begin{itemize}
+  \item \textbf{Intervalo de credibilidade de 95\%}: os quantis 2,5\% e 97,5\% da posteriori.
+  \item Lê-se de forma direta: ``há 95\% de probabilidade de $\theta$ estar aqui, dado o que vi''.
+  \item Perguntas de decisão viram áreas sob a posteriori, por exemplo $P(\theta > 0{,}5 \mid D)$.
+\end{itemize}
+\vspace{1em}
+\begin{block}{Quanto custa reduzir a incerteza}
+A largura do intervalo cai com $1/\sqrt{N}$. Um vício de 5 pontos percentuais ($\theta = 0{,}55$)
+exige algumas centenas de lançamentos; um de 0,4 ponto, como o de Weldon, exige centenas de milhares.
+\end{block}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Dados reais}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Os dados de Weldon (1894)}
+\small O biólogo W.F.R. Weldon lançou \textbf{12 dados} de uma vez, \textbf{26\,306} vezes, e anotou quantos
+mostravam 5 ou 6. Karl Pearson usou esses dados em 1900 no artigo que criou o teste qui-quadrado.
+\figura{0.95\textwidth}{fig_weldon.pdf}
+\vspace{-1em}
+\[
+N = 315\,672,\quad k = 106\,602,\quad \hat\theta = 0{,}3377
+\quad\text{contra}\quad \tfrac{1}{3} = 0{,}3333
+\]
+\centering $P(\theta > 1/3 \mid \text{dados}) > 0{,}9999$: os dados de Weldon \la{não eram honestos}.
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Uma ação como um dado}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Modelando uma ação como um dado}
+\small Cada dia útil é um lançamento. O retorno diário $r_t$ vira uma face conforme o sentido e a intensidade:
+\vspace{0.3em}
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & fraco & médio & forte\\
+ & $|r_t| < z_1\sigma$ & $z_1\sigma \le |r_t| < z_2\sigma$ & $|r_t| \ge z_2\sigma$\\
+\midrule
+\az{Alta} (par)    & \az{2} & \az{4} & \az{6}\\
+\rs{Queda} (ímpar) & \rs{1} & \rs{3} & \rs{5}\\
+\bottomrule
+\end{tabular}
+\end{center}
+\vspace{0.3em}
+Com $z_1 = \Phi^{-1}(2/3) \approx 0{,}43$ e $z_2 = \Phi^{-1}(5/6) \approx 0{,}97$, se os retornos fossem
+gaussianos, simétricos e sem memória, as seis faces teriam probabilidade $1/6$: o dado seria \textbf{honesto}.
+\vspace{0.5em}
+\begin{block}{A pergunta}
+O que for diferente de um dado honesto é \la{viés}: tendência, caudas pesadas ou memória.
+\end{block}
+\end{frame}
+
+\begin{frame}{Uma ação artificial}
+\small Para saber a resposta certa, geramos a ação com um modelo conhecido (GARCH com ruído $t$ de Student):
+\[
+r_t = \mu + \sigma_t\,\varepsilon_t,
+\qquad
+\sigma_t^2 = \omega + \alpha\,(r_{t-1}-\mu)^2 + \beta\,\sigma_{t-1}^2
+\]
+\figura{0.85\textwidth}{fig_acao_serie.pdf}
+\vspace{-1.2em}
+\footnotesize $\sigma$ é estimado nos 5 primeiros anos (\textbf{calibração}) e o dado é lançado nos 5 seguintes
+(\textbf{teste}). Calcular os limites com os mesmos dias que vamos testar tornaria o dado honesto por construção.
+\end{frame}
+
+\begin{frame}[plain]
+\begin{tikzpicture}[remember picture,overlay]
+  \fill[black] (current page.south west) rectangle (current page.north east);
+  \node at ($(current page.center)+(0,-0.05)$) {\includegraphics[width=0.9\paperwidth]{figuras/fig_acao_dados.pdf}};
+  \node[anchor=north, font=\small\bfseries, text=white, text width=0.94\paperwidth, align=center] at ($(current page.north)+(0,-0.2)$)
+    {120 dias da ação, um dado por dia: \textcolor{Azul}{par = alta}, \textcolor{Rosa}{ímpar = queda}.\\[-0.1em]
+     \footnotesize\mdseries 1--2 fraco, 3--4 médio, 5--6 forte};
+  \node[anchor=south, font=\small, text=Laranja, text width=0.94\paperwidth, align=center] at ($(current page.south)+(0,0.15)$)
+    {Antes de qualquer conta: o dado é honesto? A ação tende a subir?\\ Escreva a sua crença.};
+\end{tikzpicture}
+\end{frame}
+
+\begin{frame}{Lançando o dado da ação}
+\small Cada dia útil é um lançamento. Os 60 primeiros dias do período de teste:
+\figura{0.98\textwidth}{fig_acao_lancamentos.pdf}
+\vspace{-0.8em}
+\begin{itemize}\small
+  \item Olhando a sequência, parece haver padrão: sequências de 4, faces fortes juntas. É padrão ou acaso?
+  \item Antes de decidir, cada um anota a sua crença: \textbf{a ação tende a subir?}
+\end{itemize}
+\end{frame}
+
+\begin{frame}{A crença sendo atualizada, dia a dia}
+\figura{0.98\textwidth}{fig_acao_crenca.pdf}
+\vspace{-1em}
+\small
+\begin{itemize}
+  \item As três crenças iniciais convergem e a faixa de 95\% estreita: os dados vencem a priori.
+  \item $P(\theta > 0{,}5 \mid D)$ passa de 95\% no 3.º ano e \textbf{volta a cair}: parar de observar quando o resultado agrada é viés, não evidência.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{O dado é honesto?}
+\figura{0.98\textwidth}{fig_acao_faces.pdf}
+\vspace{-1em}
+\small
+\begin{itemize}
+  \item Faces: priori de Dirichlet, posteriori $\mathrm{Dir}(1 + n_1, \dots, 1 + n_6)$; cada face tem
+  marginal $\mathrm{Beta}(1 + n_i,\; 5 + N - n_i)$.
+  \item Movimentos \textbf{fracos} sobram e \textbf{médios} faltam: caudas pesadas, não gaussianas.
+  \item $P(\text{alta}) = 0{,}516$ e $P(\theta > 0{,}5 \mid D) = 0{,}87$: a tendência existe, mas 5 anos não bastam para ter certeza.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{O dado tem memória?}
+\small Um dado de verdade não lembra o último lançamento. Matriz de transição entre intensidades:
+\[
+P_{ij} = P(\text{hoje} = j \mid \text{ontem} = i) \approx \frac{n_{ij}}{\sum_j n_{ij}}
+\]
+\figura{0.82\textwidth}{fig_acao_memoria.pdf}
+\vspace{-1em}
+\centering\small Depois de um dia forte, outro dia forte é mais provável: a volatilidade se agrupa.
+Embaralhar os dias apaga a memória e mantém as frequências.
+\end{frame}
+
+\begin{frame}{O dado muda com o tempo?}
+\figura{0.95\textwidth}{fig_acao_anos.pdf}
+\vspace{-1em}
+\small
+\begin{itemize}
+  \item Ano a ano, a tendência some no ruído: 252 lançamentos não distinguem 0,50 de 0,52.
+  \item A volatilidade, ao contrário, muda claramente de um ano para outro.
+  \item Um dado com $\theta$ fixo não representa bem um mercado que muda de regime.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Os limites do modelo}
+\begin{flushright}\footnotesize\itshape
+``Todos os modelos estão errados, mas alguns são úteis.''\quad\upshape George Box
+\end{flushright}
+\small
+\begin{columns}[T]
+\column{0.48\textwidth}
+\az{\textbf{O dado captura}}
+\begin{itemize}
+  \item a tendência (par contra ímpar);
+  \item as caudas pesadas (fraco e forte contra médio);
+  \item a incerteza sobre tudo isso.
+\end{itemize}
+\column{0.48\textwidth}
+\rs{\textbf{O dado ignora}}
+\begin{itemize}
+  \item a memória entre os dias;
+  \item a mudança de regime;
+  \item notícias, volume, juros, outras ações;
+  \item custos de operar.
+\end{itemize}
+\end{columns}
+\vspace{0.6em}
+\begin{block}{Mais realismo tem custo}
+Modelos com memória e regime pedem mais \textbf{tempo} (estudo e validação), mais \textbf{dados}
+(intradiários, notícias, muitas vezes pagos) e mais \textbf{computação}. Em um projeto, a pergunta é se a
+decisão melhora o bastante para pagar esse investimento.
+\end{block}
+\end{frame}
+
+\begin{frame}{Do dado ao projeto}
+\begin{itemize}
+  \item Toda decisão com dados tem uma \rs{priori}, mesmo que implícita: o que a empresa já acredita.
+  \item Os dados mudam a crença na proporção da \az{verossimilhança} e da quantidade de evidência.
+  \item Uma diferença pequena (0,3377 contra 0,3333) só aparece com muitos dados.
+  \item Crença fechada não aprende: em projetos, desconfie de quem já tem a resposta.
+\end{itemize}
+\end{frame}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Mão no código}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{frame}{Co-coding}
+\small Notebook: \texttt{aulas/aula01/notebooks/aula01\_aluno.ipynb}\\[0.5em]
+\begin{enumerate}
+  \item \textbf{Mamografia}: Bayes à mão e por simulação de 1 milhão de pacientes.
+  \item \textbf{Disjuntos e independentes}: verificação por enumeração do dado.
+  \item \textbf{Beta do zero}: densidade com \texttt{math.lgamma}, comparada com o SciPy.
+  \item \textbf{Atualização}: as três crenças, lançamento a lançamento, com animação.
+  \item \textbf{Grade}: atualização numérica para qualquer priori, inclusive a fechada.
+  \item \textbf{Weldon}: posteriori, intervalo de 95\% e $P(\theta > 1/3)$.
+  \item \textbf{Ação como dado}: faces, Dirichlet, matriz de transição e os limites do modelo.
+\end{enumerate}
+\vspace{0.5em}
+\small Cada lacuna tem um \texttt{assert} que confirma a resposta. A IA pode ajudar com gráficos e
+pandas; o núcleo do algoritmo deve ser explicado em voz alta.
+\end{frame}
+
+\begin{frame}{Projeto integrador: marco 1}
+\begin{itemize}
+  \item Formar os grupos.
+  \item Escolher o problema e os dados (públicos ou de um demandante real).
+  \item Escrever a \textbf{pergunta de negócio} em uma frase.
+  \item Dizer \textbf{quem decide} e \textbf{qual decisão} muda com a resposta.
+  \item Registrar a \rs{priori} do grupo: o que vocês esperam encontrar, e com que confiança.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Para casa}
+\begin{itemize}
+  \item \textbf{Monty Hall com Bayes}: três portas, um carro. Você escolhe a porta 1 e o apresentador,
+  que sabe onde está o carro, abre a porta 3. Calcule $P(\text{carro na 2} \mid \text{abriu a 3})$.
+  \item Refaça o cálculo supondo que o apresentador \textbf{não} sabe onde está o carro e abriu a porta 3
+  por sorte. O que muda e por quê?
+  \item Mamografia: qual seria a posteriori com prevalência de 10\%?
+  \item \textbf{Uma ação real}: baixe 10 anos de uma ação ou do Ibovespa (por exemplo, com \texttt{yfinance}),
+  guarde o CSV com a data da coleta e repita a análise. O dado dela é honesto? Tem memória?
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Referências}
+\small
+\begin{itemize}
+  \item A.~Downey. \emph{Think Bayes}, 2.\textsuperscript{a} ed. O'Reilly, 2021. \texttt{allendowney.github.io/ThinkBayes2}
+  \item R.~McElreath. \emph{Statistical Rethinking}, 2.\textsuperscript{a} ed. CRC Press, 2020.
+  \item D.~Sivia, J.~Skilling. \emph{Data Analysis: A Bayesian Tutorial}. Oxford, 2006.
+  \item K.~Pearson. On the criterion that a given system of deviations\dots\ \emph{Philosophical Magazine}, 50:157--175, 1900.
+  \item J.~Labby. Weldon's dice, automated. \emph{Chance}, 22(4):6--13, 2009.
+  \item D.~Lindley. \emph{Making Decisions}, 2.\textsuperscript{a} ed. Wiley, 1985 (regra de Cromwell).
+\end{itemize}
+\end{frame}
+
+\end{document}
