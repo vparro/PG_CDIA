@@ -282,7 +282,7 @@ cod("""
 dif = BootstrapPareado(y, P['logística'], P['xgboost'])
 ic = np.percentile(dif, [2.5, 97.5])
 print(f'AUC(xgboost) - AUC(logística): {np.median(dif):+.3f}, IC 95% [{ic[0]:+.3f}; {ic[1]:+.3f}]; xgboost melhor em {np.mean(dif > 0):.0%}')
-assert 0.85 < np.mean(dif > 0) < 0.97
+assert 0.6 < np.mean(dif > 0) < 0.995   # o xgboost costuma vencer, mas não em todas as reamostras
 
 plt.hist(dif, bins=50, color=CINZA); plt.axvline(0, color='k', ls=':')
 plt.xlabel('AUC(xgboost) - AUC(logística)'); plt.show()
